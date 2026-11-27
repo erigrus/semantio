@@ -1,12 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {Lexicon,MODEL_VERSION,PREVIOUS_SCORING_VERSION,LINK_THRESHOLD,HARD_LINK_THRESHOLD,PREVIOUS_HARD_LINK_THRESHOLD,HARD_ATTEMPT_LIMIT,normalize,links,boardPath,averagePathStrength,puzzlePoints,formatPuzzlePoints,PAIRS,legacyDailyPair,dateKey,formatScore,loadLexicon} from '../engine.js';
-import {dailyPair, dailyRoute, hardLegacyRoute} from '../daily-puzzles.js';
+import {Lexicon,MODEL_VERSION,SCORING_VERSION,PREVIOUS_SCORING_VERSION,LEGACY_SCORING_VERSION,LINK_THRESHOLD,HARD_LINK_THRESHOLD,PREVIOUS_HARD_LINK_THRESHOLD,HARD_ATTEMPT_LIMIT,normalize,links,boardPath,averagePathStrength,puzzlePoints,formatPuzzlePoints,PAIRS,legacyDailyPair,dateKey,formatScore,loadLexicon} from '../engine.js';
+import {dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from '../daily-puzzles.js';
 import {DAILY_ROUTES, DAILY_START, MAX_ENDPOINT_SIMILARITY} from '../data/daily/catalog-v1.js';
 const manifest=JSON.parse(readFileSync(new URL('../data/fasttext/manifest.json',import.meta.url)));
 const vectorBytes=Buffer.concat(manifest.shards.map(s=>readFileSync(new URL('../data/fasttext/'+s.file,import.meta.url))));
-const language=Object.fromEntries(['forms','families','synonyms','calibration','direct'].map(name=>[name,JSON.parse(readFileSync(new URL('../data/relationships/'+name+'.json',import.meta.url)))]));
+const language=Object.fromEntries(['forms','families','synonyms','calibration','direct','wiktionary'].map(name=>[name,JSON.parse(readFileSync(new URL('../data/relationships/'+name+'.json',import.meta.url)))]));
 const lexicon=new Lexicon(manifest,new Int8Array(vectorBytes.buffer,vectorBytes.byteOffset,vectorBytes.byteLength),language);
 test('German normalization and vector coverage',()=>{assert.equal(normalize('  BÄUME  '),'bäume');for(const word of ['Wasser','Bäume','Straße','Sonnenlicht','Erdbeere','Himbeere'])assert.ok(lexicon.has(word),word);assert.ok(!lexicon.has('xyzabcxyz'));assert.equal(lexicon.score('xyzabcxyz','wasser'),null);});
 test('Cosine uses vector direction, supports negative values, and is symmetric',()=>{
@@ -25,7 +25,7 @@ test('Real model distinguishes everyday associations from unrelated controls',()
  const scores=['katze','tier','computer','sonne'].map(w=>lexicon.score('hund',w));assert.ok(new Set(scores).size===4,'Continuous scores replace group constants');
 });
 test('Every shipped puzzle is solvable with the actual quantized vectors and top-five rule',()=>{
- for(const [a,b] of PAIRS){const route=lexicon.route(a,b);assert.equal(route[0],a);assert.equal(route.at(-1),b);assert.equal(new Set(route.map(w=>lexicon.canonical(w))).size,route.length);assert.ok(route.length>=3&&route.length<40,`${a} → ${b}: ${route.length}`);assert.ok(lexicon.score(a,b)<LINK_THRESHOLD,`${a}/${b} starts disconnected`);for(let i=1;i<route.length;i++)assert.ok(lexicon.score(route[i-1],route[i])>=LINK_THRESHOLD,`${route[i-1]}/${route[i]}`);const words=[a,b,...route.slice(1,-1)];assert.ok(boardPath(words,links(words,lexicon)).length,`${a} → ${b}`);assert.deepEqual(lexicon.route(b,a),[...route].reverse());}
+ for(const [a,b] of PAIRS){const route=practiceRoute(a,b);assert.equal(route[0],a);assert.equal(route.at(-1),b);assert.equal(new Set(route.map(w=>lexicon.canonical(w))).size,route.length);assert.ok(route.length>=3&&route.length<40,`${a} → ${b}: ${route.length}`);assert.ok(lexicon.score(a,b)<LINK_THRESHOLD,`${a}/${b} starts disconnected`);for(let i=1;i<route.length;i++)assert.ok(lexicon.score(route[i-1],route[i])>=LINK_THRESHOLD,`${route[i-1]}/${route[i]}`);const words=[a,b,...route.slice(1,-1)];assert.ok(boardPath(words,links(words,lexicon)).length,`${a} → ${b}`);assert.deepEqual(practiceRoute(b,a),[...route].reverse());}
 });
 test('Only a continuous path wins',()=>{assert.deepEqual(boardPath(['meer','wolke','wasser'],[{a:0,b:2,score:.64}]),[]);assert.deepEqual(boardPath(['meer','wolke','wasser','regen'],[{a:0,b:2},{a:2,b:3},{a:3,b:1}]),[0,2,3,1]);});
 test('Top-five pruning drops an edge only when neither endpoint ranks it in its top five',()=>{
@@ -58,6 +58,30 @@ test('User examples and independent positive/negative controls match expected pl
  for(const [a,b] of gold.positive){assert.ok(lexicon.has(a)&&lexicon.has(b),a+'/'+b+' vocabulary');assert.ok(lexicon.score(a,b)>=LINK_THRESHOLD,`${a}/${b}: ${lexicon.score(a,b)}`);}
  for(const [a,b] of gold.negative){assert.ok(lexicon.has(a)&&lexicon.has(b),a+'/'+b+' vocabulary');assert.ok(lexicon.score(a,b)<LINK_THRESHOLD,`${a}/${b}: ${lexicon.score(a,b)}`);}
 });
+test('Dictionary-backed German compounds match their own components without linking the components', () => {
+ for (const [a, b] of [
+  ['spielen', 'Spielplatz'], ['schreiben', 'Schreibtisch'], ['lesen', 'Leselampe'],
+  ['Tisch', 'Tischbein'], ['Buch', 'Bücherregal'],
+  ['Spielplätze', 'spielen'], ['Klang', 'Klangkörper'], ['Körper', 'Klangkörper'],
+ ]) {
+  const relation = lexicon.relation(a, b);
+  assert.equal(relation.reason, 'compound', a + '/' + b);
+  assert.ok(relation.score >= HARD_LINK_THRESHOLD);
+  assert.deepEqual(lexicon.relation(b, a), relation);
+ }
+ assert.equal(lexicon.canonical('Spielplätze'), 'spielplatz');
+ assert.equal(lexicon.relation('Bein', 'Tischbein').reason, 'kind');
+ assert.equal(lexicon.cosine('Klang', 'Klangkörper'), null);
+ assert.ok(lexicon.score('Klang', 'Körper', PREVIOUS_SCORING_VERSION) >= LINK_THRESHOLD);
+ assert.ok(lexicon.score('Klang', 'Körper') < LINK_THRESHOLD);
+ assert.ok(lexicon.score('spielen', 'Spielplatz', PREVIOUS_SCORING_VERSION) < LINK_THRESHOLD);
+ assert.ok(lexicon.score('Eis', 'Eisen') < LINK_THRESHOLD);
+ assert.ok(lexicon.score('Eis', 'Eisenbahn') < LINK_THRESHOLD);
+ assert.notEqual(lexicon.canonical('heiß'), lexicon.canonical('heißen'));
+ assert.ok(lexicon.score('heiß', 'kalt') >= LINK_THRESHOLD);
+ assert.ok(lexicon.score('heißen', 'kalt') < LINK_THRESHOLD);
+});
+
 test('Inflected forms share dictionary concepts and recover absent lemma vectors',()=>{
  assert.equal(lexicon.canonical('Vitamin'),lexicon.canonical('Vitamine'));
  assert.equal(lexicon.canonical('Baum'),lexicon.canonical('Bäume'));
@@ -68,8 +92,8 @@ test('Inflected forms share dictionary concepts and recover absent lemma vectors
  assert.notEqual(lexicon.canonical('Arbeit'),lexicon.canonical('arbeiten'));
 });
 test('Connections explain dictionary and context evidence, without pretending they are raw cosine',()=>{
- const family=lexicon.relation('Arbeit','überarbeitet');assert.equal(family.reason,'family');assert.ok(family.score>=LINK_THRESHOLD);assert.ok(family.cosine<0);
- const context=lexicon.relation('Vitamin','Obst');assert.equal(context.reason,'context');assert.ok(context.score>=LINK_THRESHOLD);
+ const family=lexicon.relation('Arbeit','überarbeitet');assert.equal(family.reason,'derivation');assert.ok(family.score>=LINK_THRESHOLD);assert.ok(family.cosine<0);
+ const context=lexicon.relation('Vitamin','Obst');assert.equal(context.reason,'source');assert.ok(context.score>=LINK_THRESHOLD);
  assert.equal(lexicon.relation('Vitamin','Vitamine').reason,'form');
  assert.equal(lexicon.relation('xyzabcxyz','Obst').score,null);
 });
@@ -128,8 +152,8 @@ test('Direct lexical links cover specific nouns and report their reason symmetri
 test('A single inflected form does not unlock a shortcut, while completed boards can use their original rules', () => {
  const board = ['hund', 'computer', 'roboter'];
  assert.deepEqual(boardPath(board, links(board, lexicon)), []);
- assert.deepEqual(boardPath(board, links(board, lexicon, PREVIOUS_SCORING_VERSION)), [0, 2, 1]);
- const hint = lexicon.route('hund', 'computer');
+ assert.deepEqual(boardPath(board, links(board, lexicon, LEGACY_SCORING_VERSION)), [0, 2, 1]);
+ const hint = practiceRoute('hund', 'computer');
  assert.ok(hint.length >= 4);
  assert.ok(!hint.slice(1, -1).every(word => word === 'roboter'));
 });
@@ -152,23 +176,25 @@ test('Hardmode requires stronger links and accepts scores at its threshold', () 
  assert.equal(links(words, {score: () => HARD_LINK_THRESHOLD}, undefined, HARD_LINK_THRESHOLD).length, 1);
 });
 
-function assertHardRoute(route, start, end, threshold) {
+function assertPuzzleRoute(route, start, end, threshold, limit, version = SCORING_VERSION) {
  const pair = `${start} → ${end}`;
  assert.equal(route[0], start, pair);
  assert.equal(route.at(-1), end, pair);
- assert.equal(new Set(route.map(word => lexicon.canonical(word))).size, route.length, pair);
- assert.ok(route.length >= 3 && route.length <= HARD_ATTEMPT_LIMIT + 2, pair);
+ assert.equal(new Set(route.map(word => lexicon.canonical(word, version))).size, route.length, pair);
+ assert.ok(route.length >= 3 && route.length <= limit + 2, pair);
+ assert.ok(route.every(word => lexicon.has(word, version) && /^[a-zäöüß]{3,24}$/.test(word)), pair);
  for (let i = 1; i < route.length; i++) {
-  assert.ok(lexicon.score(route[i - 1], route[i]) >= threshold, pair);
+  assert.ok(lexicon.score(route[i - 1], route[i], version) >= threshold, pair);
  }
 }
 
 test('Archive and practice puzzles have a playable Hardmode solution', () => {
  for (const [a, b] of PAIRS) {
+  assertPuzzleRoute(practiceRoute(a, b, true), a, b, HARD_LINK_THRESHOLD, HARD_ATTEMPT_LIMIT);
   for (const previousRules of [false, true]) {
    const route = hardLegacyRoute(a, b, previousRules);
    const threshold = previousRules ? PREVIOUS_HARD_LINK_THRESHOLD : HARD_LINK_THRESHOLD;
-   assertHardRoute(route, a, b, threshold);
+   assertPuzzleRoute(route, a, b, threshold, HARD_ATTEMPT_LIMIT, PREVIOUS_SCORING_VERSION);
    assert.deepEqual(hardLegacyRoute(b, a, previousRules), [...route].reverse());
   }
  }
@@ -192,10 +218,10 @@ test('Generated daily catalog uses unique, distant pairs with playable solutions
   assert.ok(lexicon.score(a, b) < MAX_ENDPOINT_SIMILARITY, key);
   assert.ok(route.length <= HARD_ATTEMPT_LIMIT + 2, key);
   for (let i = 1; i < route.length; i++) {
-   assert.ok(lexicon.score(route[i - 1], route[i]) >= PREVIOUS_HARD_LINK_THRESHOLD, key);
+   assert.ok(lexicon.score(route[i - 1], route[i], PREVIOUS_SCORING_VERSION) >= PREVIOUS_HARD_LINK_THRESHOLD, key);
   }
   const board = [a, b, ...route.slice(1, -1)];
-  assert.equal(boardPath(board, links(board, lexicon)).length, route.length, key);
+  assert.equal(boardPath(board, links(board, lexicon, PREVIOUS_SCORING_VERSION)).length, route.length, key);
  }
 });
 
@@ -207,10 +233,11 @@ test('Daily schedule preserves archive dates and advances through the generated 
  assert.deepEqual(dailyPair(dayKey(-1)), legacyDailyPair(dayKey(-1)));
  for (let i = 0; i < DAILY_ROUTES.length; i++) {
   const route = DAILY_ROUTES[i];
-  assert.deepEqual(dailyRoute(dayKey(i)), route);
+  assert.deepEqual(dailyRoute(dayKey(i), false, PREVIOUS_SCORING_VERSION), route);
   assert.deepEqual(dailyPair(dayKey(i)), [route[0], route.at(-1)]);
-  assertHardRoute(dailyRoute(dayKey(i), true), route[0], route.at(-1), HARD_LINK_THRESHOLD);
+  assertPuzzleRoute(dailyRoute(dayKey(i)), route[0], route.at(-1), LINK_THRESHOLD, 48);
+  assertPuzzleRoute(dailyRoute(dayKey(i), true), route[0], route.at(-1), HARD_LINK_THRESHOLD, HARD_ATTEMPT_LIMIT);
  }
- assert.deepEqual(dailyRoute(dayKey(DAILY_ROUTES.length)), DAILY_ROUTES[0]);
+ assert.deepEqual(dailyRoute(dayKey(DAILY_ROUTES.length)), dailyRoute(dayKey(0)));
  assert.deepEqual(dailyRoute(dayKey(DAILY_ROUTES.length), true), dailyRoute(dayKey(0), true));
 });

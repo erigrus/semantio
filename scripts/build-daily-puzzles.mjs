@@ -9,6 +9,8 @@ const MIN_HINT_LINK_STRENGTH = .54;
 const MAX_PATH_LENGTH = 6;
 const RECENT_DAYS = 7;
 const START_DATE = '2026-11-21';
+// Keep the published dates reproducible. build-puzzle-routes.mjs updates solutions.
+const SCHEDULE_RULES = 'de-relations-v3';
 
 const lexicon = await loadLexicon(undefined, async path => {
   const bytes = await readFile(new URL(path.split('?')[0], root));
@@ -24,7 +26,7 @@ const vocabulary = await readFile(new URL('data/associations.txt', root), 'utf8'
 const terms = vocabulary.trim().split(/\s+/);
 const eligible = word => {
   const normalized = normalize(word);
-  return lexicon.has(normalized) && lexicon.canonical(normalized) === normalized;
+  return lexicon.has(normalized, SCHEDULE_RULES) && lexicon.canonical(normalized, SCHEDULE_RULES) === normalized;
 };
 const endpoints = [...new Set(terms.filter(word => /^[A-ZÄÖÜ][a-zäöüß]{2,17}$/.test(word)).filter(eligible).map(normalize))];
 const words = [...new Set([...endpoints, ...terms.filter(eligible).map(normalize)])];
@@ -33,7 +35,7 @@ const playableNeighbors = words.map(() => new Set());
 
 for (let i = 0; i < words.length; i++) {
   for (let j = i + 1; j < words.length; j++) {
-    const score = lexicon.score(words[i], words[j]);
+    const score = lexicon.score(words[i], words[j], SCHEDULE_RULES);
     if (score >= LINK_THRESHOLD) {
       playableNeighbors[i].add(j);
       playableNeighbors[j].add(i);
@@ -69,12 +71,12 @@ for (let start = 0; start < endpoints.length; start++) {
     const path = paths.get(end);
     if (!path || path.distance < MIN_PATH_LENGTH - 1) continue;
     const a = words[start], b = words[end];
-    if (oldPairs.has(pairKey(a, b)) || lexicon.score(a, b) >= MAX_ENDPOINT_SIMILARITY) continue;
+    if (oldPairs.has(pairKey(a, b)) || lexicon.score(a, b, SCHEDULE_RULES) >= MAX_ENDPOINT_SIMILARITY) continue;
     if ([...playableNeighbors[start]].some(word => playableNeighbors[end].has(word))) continue;
     const route = [];
     for (let index = end; index !== null; index = paths.get(index).parent) route.unshift(words[index]);
     const board = [a, b, ...route.slice(1, -1)];
-    if (boardPath(board, links(board, lexicon)).length === route.length) candidates.push(route);
+    if (boardPath(board, links(board, lexicon, SCHEDULE_RULES)).length === route.length) candidates.push(route);
   }
 }
 

@@ -57,3 +57,25 @@ the source-code license.
 This Semantio-authored list records examples of categories, units, uses and ingredients.
 The active build includes its hash in manifest-v3.json. The list is covered by the
 repository license at ../../LICENSE.
+
+## wiktionary.json — German Wiktionary relations and definition mentions
+
+Source: [German Wiktionary](https://de.wiktionary.org/), its contributors and entry
+histories. Extracted by [Wiktextract / Kaikki](https://kaikki.org/dewiktionary/)
+from the German Wiktionary extract published on 1 November 2026. The exact input
+SHA-256 is recorded in wiktionary.json.
+
+License: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+The adapted Wiktionary data in wiktionary.json is distributed under that license.
+Wiktionary entry histories are available by opening the source lemma's page and
+selecting Versionsgeschichte.
+
+Changes: choose contemporary German dictionary entries, normalize terms, retain
+selected primary-sense relations, require attested compound analyses and compatible
+spelling, and retain selected single-word mentions from definitions. Definitions
+and etymology text are omitted from the release.
+
+To regenerate using Python 3.11 or later, download the German Wiktionary
+`raw-wiktextract-data.jsonl.gz` from Kaikki and run
+`python scripts/build-wiktionary-relations.py /path/to/raw-wiktextract-data.jsonl.gz`.
+Then run `node scripts/build-puzzle-routes.mjs` and `npm test`.
