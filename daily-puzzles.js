@@ -1,4 +1,4 @@
-import {legacyDailyPair, PAIRS, SCORING_VERSION} from './engine.js?v=14';
+import {legacyDailyPair, PAIRS, usesDictionary, SCORING_VERSION} from './engine.js?v=15';
 import {DAILY_ROUTES, DAILY_START} from './data/daily/catalog-v1.js';
 import {HARD_LEGACY_ROUTES} from './data/daily/hard-legacy.js';
 import {HARD_DAILY_STEPS, HARD_PRACTICE_ROUTES} from './data/daily/hard-v2.js';
@@ -16,7 +16,7 @@ export function dailyRoute(key, hard = false, version = SCORING_VERSION) {
   const index = dailyIndex(key);
   if (index === -1) return null;
   const route = DAILY_ROUTES[index];
-  const steps = version === SCORING_VERSION
+  const steps = usesDictionary(version)
     ? DAILY_STEPS[index][hard ? 1 : 0]
     : hard ? HARD_DAILY_STEPS[index] : route.slice(1, -1);
   return [route[0], ...steps, route.at(-1)];

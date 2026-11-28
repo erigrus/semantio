@@ -5,9 +5,20 @@ import {Lexicon,MODEL_VERSION,SCORING_VERSION,PREVIOUS_SCORING_VERSION,LEGACY_SC
 import {dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from '../daily-puzzles.js';
 import {DAILY_ROUTES, DAILY_START, MAX_ENDPOINT_SIMILARITY} from '../data/daily/catalog-v1.js';
 const manifest=JSON.parse(readFileSync(new URL('../data/fasttext/manifest.json',import.meta.url)));
-const vectorBytes=Buffer.concat(manifest.shards.map(s=>readFileSync(new URL('../data/fasttext/'+s.file,import.meta.url))));
-const language=Object.fromEntries(['forms','families','synonyms','calibration','direct','wiktionary'].map(name=>[name,JSON.parse(readFileSync(new URL('../data/relationships/'+name+'.json',import.meta.url)))]));
-const lexicon=new Lexicon(manifest,new Int8Array(vectorBytes.buffer,vectorBytes.byteOffset,vectorBytes.byteLength),language);
+const lexicon = await loadLexicon(undefined, async url => {
+  const bytes = readFileSync(new URL('../' + url.split('?')[0], import.meta.url));
+  return {ok:true, json:async () => JSON.parse(bytes), arrayBuffer:async () => Uint8Array.from(bytes).buffer};
+});
+test('Supplemented compounds retain distinct contextual scores and preserve archived results', () => {
+  for (const related of ['Frost','Kälte']) {
+    const value = lexicon.score('Eisblock',related);
+    assert.ok(value >= LINK_THRESHOLD);
+    assert.equal(value,lexicon.score(related,'Eisblock'));
+    assert.equal(lexicon.score('Eisblock',related,'de-relations-v4'),0);
+  }
+  for (const other of ['Burg','Verlies']) assert.ok(lexicon.score('Eisblock',other) < LINK_THRESHOLD);
+  assert.ok(lexicon.score('Schneeball','Winter') > lexicon.score('Schneeball','Schreibtisch'));
+});
 test('German normalization and vector coverage',()=>{assert.equal(normalize('  BÄUME  '),'bäume');for(const word of ['Wasser','Bäume','Straße','Sonnenlicht','Erdbeere','Himbeere'])assert.ok(lexicon.has(word),word);assert.ok(!lexicon.has('xyzabcxyz'));assert.equal(lexicon.score('xyzabcxyz','wasser'),null);});
 test('Cosine uses vector direction, supports negative values, and is symmetric',()=>{
  const vectors=new Int8Array(900);vectors[0]=3;vectors[1]=4;vectors[300]=6;vectors[301]=8;vectors[600]=-3;vectors[601]=-4;
@@ -47,8 +58,8 @@ test('Missing and corrupt shards fail rather than falling back to old scores',as
   return {ok:true,json:async()=>JSON.parse(bytes),arrayBuffer:async()=>Uint8Array.from(bytes).buffer};
  };
  await assert.rejects(loadLexicon(()=>{},async url=>url.endsWith('.i8')||url.includes('.i8?')?{ok:false}:fetchData(url)),/geladen/);
- await assert.rejects(loadLexicon(()=>{},async url=>url.includes('.i8?')?{ok:true,arrayBuffer:async()=>new ArrayBuffer(1)}:fetchData(url)),/Unvollständige/);
- await assert.rejects(loadLexicon(()=>{},async url=>url.includes('.i8?')?{ok:true,arrayBuffer:async()=>new ArrayBuffer(manifest.shards.find(s=>url.includes(s.file)).rows*300)}:fetchData(url)),/Prüfsumme/);
+ await assert.rejects(loadLexicon(()=>{},async url=>url.includes('/vectors-')?{ok:true,arrayBuffer:async()=>new ArrayBuffer(1)}:fetchData(url)),/Unvollständige/);
+ await assert.rejects(loadLexicon(()=>{},async url=>url.includes('/vectors-')?{ok:true,arrayBuffer:async()=>new ArrayBuffer(manifest.shards.find(s=>url.includes(s.file)).rows*300)}:fetchData(url)),/Prüfsumme/);
  await assert.rejects(loadLexicon(()=>{},async url=>url.includes('forms.json?')?{ok:false}:fetchData(url)),/Sprachdaten/);
  await assert.rejects(loadLexicon(()=>{},async url=>url.includes('forms.json?')?{ok:true,arrayBuffer:async()=>new ArrayBuffer(readFileSync(new URL('../data/relationships/forms.json',import.meta.url)).length)}:fetchData(url)),/Prüfsumme/);
 });
@@ -71,7 +82,7 @@ test('Dictionary-backed German compounds match their own components without link
  }
  assert.equal(lexicon.canonical('Spielplätze'), 'spielplatz');
  assert.equal(lexicon.relation('Bein', 'Tischbein').reason, 'kind');
- assert.equal(lexicon.cosine('Klang', 'Klangkörper'), null);
+ assert.ok(Number.isFinite(lexicon.cosine('Klang', 'Klangkörper')));
  assert.ok(lexicon.score('Klang', 'Körper', PREVIOUS_SCORING_VERSION) >= LINK_THRESHOLD);
  assert.ok(lexicon.score('Klang', 'Körper') < LINK_THRESHOLD);
  assert.ok(lexicon.score('spielen', 'Spielplatz', PREVIOUS_SCORING_VERSION) < LINK_THRESHOLD);
@@ -145,8 +156,8 @@ test('Direct lexical links cover specific nouns and report their reason symmetri
   assert.equal(lexicon.relation(b, a).reason, reason, b + '/' + a);
   assert.ok(lexicon.score(a, b) >= LINK_THRESHOLD);
  }
- assert.equal(lexicon.cosine('Wanduhr', 'Uhr'), null);
- assert.equal(lexicon.score('Wanduhr', 'Computer'), 0);
+ assert.ok(Number.isFinite(lexicon.cosine('Wanduhr', 'Uhr')));
+ assert.ok(lexicon.score('Wanduhr', 'Computer') < LINK_THRESHOLD);
 });
 
 test('A single inflected form does not unlock a shortcut, while completed boards can use their original rules', () => {

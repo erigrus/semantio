@@ -22,3 +22,21 @@ Gespeicherte Wörter offener Runden werden nach dem aktuellen Matching verbunden
 Die Vektoren liefern Kontext ohne einen konkreten Beispielsatz. Wörterbuchbelege machen viele klare Beziehungen sichtbar. Bei Mehrdeutigkeiten und selteneren Bedeutungen bleiben Lücken. Die Testpaare in `tests/fixtures/relationship-quality.json` und `tests/engine.test.js` sind gezielte Regressionstests.
 
 Quellen, Lizenzen und Reproduktionsschritte stehen in den [Datennachweisen](data/relationships/NOTICE.md).
+
+## Ergänzung vom 28.11.2026
+
+Neue und offene Runden nutzen de-relations-v5. Beim Datenbau erhalten fehlende Wörter aus den akzeptierten Komposita und direkten Beziehungen zuerst ihren belegten fastText-Vektor aus dem vollständigen deutschen Export. Für übrige Wörter liefert das Binärmodell einen Vektor aus Zeichenfolgen. Alle Ergänzungen verwenden dieselbe Zentrierung, Hauptkomponentenbereinigung, Quantisierung und lokale Kalibrierung wie das Basismodell.
+
+Bei ergänzten Wörtern kann ein belegter Wortbestandteil den Kontextwert stützen, wenn auch das ganze Wort zum Gegenbegriff passt. Diese Stützung ist auf sieben Prozentpunkte und auf den Normalmodus begrenzt. Eine fehlende Bewertungsgrundlage wird separat angezeigt. Abgeschlossene Runden verwenden ihre gespeicherte Regelversion.
+
+Der Ergänzungsbau benötigt Python und NumPy. Nach dem Bau der Basisdaten:
+
+```sh
+python scripts/build-supplement.py cc.de.300.vec.gz cc.de.300.bin
+```
+
+Der externe Vergleich mit menschlichen Bewertungen lässt sich mit dem deutschen WordSim-Datensatz aus https://github.com/nmrksic/eval-multilingual-simlex wiederholen:
+
+```sh
+node scripts/evaluate-relatedness.mjs evaluation/ws-353/wordsim353-german.txt
+```

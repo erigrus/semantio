@@ -1,5 +1,5 @@
-import {loadLexicon, MODEL_VERSION, SCORING_VERSION, LEGACY_SCORING_VERSION, LINK_THRESHOLD, HARD_LINK_THRESHOLD, PREVIOUS_HARD_LINK_THRESHOLD, HARD_ATTEMPT_LIMIT, MAX_PUZZLE_POINTS, POINTS_PER_WORD, MAX_SIMILARITY_BONUS, puzzlePoints, averagePathStrength, formatPuzzlePoints, formatScore, normalize, links, boardPath, dateKey, PAIRS} from './engine.js?v=14';
-import {dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from './daily-puzzles.js?v=4';
+import {loadLexicon, MODEL_VERSION, usesDictionary, SCORING_VERSION, LEGACY_SCORING_VERSION, LINK_THRESHOLD, HARD_LINK_THRESHOLD, PREVIOUS_HARD_LINK_THRESHOLD, HARD_ATTEMPT_LIMIT, MAX_PUZZLE_POINTS, POINTS_PER_WORD, MAX_SIMILARITY_BONUS, puzzlePoints, averagePathStrength, formatPuzzlePoints, formatScore, normalize, links, boardPath, dateKey, PAIRS} from './engine.js?v=15';
+import {dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from './daily-puzzles.js?v=5';
 import {WordGraph} from './word-graph.js?v=4';
 import {STORAGE_PREFIX,migrateStorage,readStorage,writeStorage} from './storage.js?v=5';
 const $=id=>document.getElementById(id);
@@ -58,7 +58,7 @@ function start(nextMode,newGame=false){
 }
 const wordGraph=new WordGraph($('graph'),{onSelect:select,formatScore});
 function select(index){selected=index;wordGraph.select(index);$('selection-title').textContent=title(state.words[index]);
- const related=state.words.map((w,i)=>({word:w,id:i,...lexicon.relation(w,state.words[index],state.rulesVersion)})).filter(x=>x.id!==index).sort((a,b)=>b.score-a.score);
+ const related=state.words.map((w,i)=>({word:w,id:i,...lexicon.relation(w,state.words[index],state.rulesVersion)})).filter(x=>x.id!==index).sort((a,b)=>(b.score ?? -1)-(a.score ?? -1));
  const ul=document.createElement('ul');ul.className='score-list';
  for(const item of related){const li=document.createElement('li'),label=document.createElement('span'),score=document.createElement('b');label.textContent=title(item.word);const reason=document.createElement('small');reason.className='relation-reason';reason.textContent=item.label;label.append(reason);score.textContent=formatScore(item.score);li.classList.toggle('is-linked',item.score>=currentThreshold());li.append(label,score);ul.append(li);}
  $('selection-body').replaceChildren(ul);
@@ -98,11 +98,11 @@ function solutionResult() {
 
 function solutionRoute() {
  const version = state.rulesVersion;
- const hardRoute = hardMode && (version === SCORING_VERSION || currentThreshold() === HARD_LINK_THRESHOLD);
+ const hardRoute = hardMode && (usesDictionary(version) || currentThreshold() === HARD_LINK_THRESHOLD);
  const scheduledRoute = mode === 'daily' ? dailyRoute(activeDate, hardRoute, version) : null;
  if (scheduledRoute) return scheduledRoute;
  const [start,end] = state.words;
- if (version === SCORING_VERSION) return practiceRoute(start,end,hardMode);
+ if (usesDictionary(version)) return practiceRoute(start,end,hardMode);
  return hardMode ? hardLegacyRoute(start,end,!hardRoute) : lexicon.route(start,end,version);
 }
 
@@ -154,8 +154,8 @@ $('word-form').addEventListener('submit',e=>{e.preventDefault();if(!lexicon||sta
  if(existing){feedback(existing===w?'Dieses Wort ist schon auf dem Brett.':`Diese Wortform gehört zu „${title(existing)}“, das schon auf dem Brett liegt. Gleiche Grundform.`,true);return;}
  if(!lexicon.has(w)){feedback('Dieses Wort ist noch nicht verfügbar. Versuche ein anderes Wort oder seine Grundform.',true);return;}
  state.words.push(w);$('word').value='';selected=state.words.length-1;render();select(selected);
- const related=state.words.slice(0,-1).map(word=>({word,...lexicon.relation(w,word,state.rulesVersion)})).sort((a,b)=>b.score-a.score),best=related[0];
- feedback(state.won?`Rätsel gelöst. Du hast ${formatPuzzlePoints(solutionResult().points)} von ${formatPuzzlePoints(MAX_PUZZLE_POINTS)} Punkten erreicht.`:state.finished?'Keine Versuche mehr.':best?.score>=currentThreshold()?`Verbunden mit „${title(best.word)}“ · ${best.label}`:`Noch keine Verbindung. Nächste Nähe: „${title(best.word)}“ (${formatScore(best.score)}).`);
+ const related=state.words.slice(0,-1).map(word=>({word,...lexicon.relation(w,word,state.rulesVersion)})).sort((a,b)=>(b.score ?? -1)-(a.score ?? -1)),best=related[0];
+ feedback(state.won?`Rätsel gelöst. Du hast ${formatPuzzlePoints(solutionResult().points)} von ${formatPuzzlePoints(MAX_PUZZLE_POINTS)} Punkten erreicht.`:state.finished?'Keine Versuche mehr.':best?.score>=currentThreshold()?`Verbunden mit „${title(best.word)}“ · ${best.label}`:best?.score==null?'Keine Bewertung für diese Wortpaare verfügbar.':`Noch keine Verbindung. Nächste Nähe: „${title(best.word)}“ (${formatScore(best.score)}).`);
  if(!state.finished)$('word').focus();
 });
 function openModal(html){$('modal-content').innerHTML=html;if(!$('modal').open)$('modal').showModal();}

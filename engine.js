@@ -1,8 +1,11 @@
+import {SUPPLEMENT} from './data/fasttext/supplement-v5.js';
 import {chooseEvidence, contextualEvidence, lexicalEvidence, pairKey} from './semantic-matching.js?v=1';
 
 export const normalize = word => word.trim().toLocaleLowerCase('de-DE').normalize('NFC');
 export const MODEL_VERSION = 'fasttext-de-abtt3-v1';
-export const SCORING_VERSION = 'de-relations-v4';
+export const SCORING_VERSION = 'de-relations-v5';
+export const DICTIONARY_VERSION = 'de-relations-v4';
+export const usesDictionary = version => version === SCORING_VERSION || version === DICTIONARY_VERSION;
 export const PREVIOUS_SCORING_VERSION = 'de-relations-v3';
 export const LEGACY_SCORING_VERSION = 'de-relations-v2';
 // Match the displayed percentages, which round to one decimal place.
@@ -50,6 +53,19 @@ export class Lexicon {
     if(manifest.version!==MODEL_VERSION||manifest.dimensions!==300||manifest.count!==manifest.words.length||!(vectors instanceof Int8Array)||vectors.length!==manifest.count*300)throw new Error('Ungültige oder unvollständige Wortvektoren');
     this.words=manifest.words;this.dimensions=300;this.index=new Map(this.words.map((word,i)=>[word,i]));
     if(this.index.size!==manifest.count)throw new Error('Doppelte Wörter im Modell');
+    this.extra = new Map();
+    if (manifest.baseCount !== undefined) {
+      for (let id = manifest.baseCount; id < this.words.length; id++) {
+        this.extra.set(this.words[id], id);
+        this.index.delete(this.words[id]);
+      }
+    }
+    this.components = new Map();
+    for (const [a, b] of language.wiktionary?.relations?.compound ?? []) {
+      const [part, whole] = a.length < b.length ? [a, b] : [b, a];
+      if (!this.components.has(whole)) this.components.set(whole, []);
+      this.components.get(whole).push(part);
+    }
     this.vectors=vectors;this.norms=new Float64Array(manifest.count);this.routes=manifest.routes;this.cache=new Map();
     this.names=[...this.words];this.formById=new Int32Array(manifest.count).fill(-1);this.prototypes=[];this.aliases=new Map();
     for(let row=0;row<manifest.count;row++){let sum=0;for(let k=0;k<300;k++)sum+=vectors[row*300+k]**2;if(!sum)throw new Error('Leerer Wortvektor');this.norms[row]=Math.sqrt(sum);}
@@ -88,11 +104,12 @@ export class Lexicon {
   has(word, version=SCORING_VERSION) {
     const token = normalize(word);
     return this.resolve(token)!==undefined || this.direct.has(token)
-      || (version===SCORING_VERSION && this.semantics.compounds.has(token));
+      || (usesDictionary(version) && this.semantics.compounds.has(token))
+      || (version === SCORING_VERSION && this.extra.has(this.canonical(token)));
   }
   canonical(word, version=SCORING_VERSION) {
     const token = normalize(word);
-    if (version===SCORING_VERSION) {
+    if (usesDictionary(version)) {
       if (this.independentForms.has(token)) return token;
       const lemma = this.compoundPlurals.get(token);
       if (lemma) return lemma;
@@ -105,18 +122,21 @@ export class Lexicon {
     const variants = this.prototypes[this.formById[base]] ?? [];
     return [base, ...variants.filter(id => id!==base && !this.independentForms.has(this.words[id]))];
   }
-  currentRelation(a,b) {
+  currentRelation(a,b,version) {
     const nameA=this.canonical(a),nameB=this.canonical(b);
-    if (!this.has(a) || !this.has(b)) return {score:null,cosine:null,reason:'unknown',label:labels.unknown};
-    const key=pairKey(nameA,nameB);
+    if (!this.has(a,version) || !this.has(b,version)) return {score:null,cosine:null,reason:'unknown',label:labels.unknown};
+    const pair=pairKey(nameA,nameB);
+    const key=version+pair;
     if (nameA!==nameB && this.cache.has(key)) return this.cache.get(key);
-    const i=this.resolve(nameA),j=this.resolve(nameB);
+    const current = version === SCORING_VERSION;
+    const i=this.resolve(nameA) ?? (current ? this.extra.get(nameA) : undefined);
+    const j=this.resolve(nameB) ?? (current ? this.extra.get(nameB) : undefined);
     const cosine=i===undefined||j===undefined ? null : this.cosineIds(i,j);
     if (nameA===nameB) {
       const reason=normalize(a)===normalize(b) ? 'identity' : 'form';
       return {score:1,cosine,reason,label:labels[reason]};
     }
-    const gloss=this.semantics.definitions.has(key);
+    const gloss=this.semantics.definitions.has(pair);
     let strongest=cosine;
     if (cosine!==null) {
       const rightForms=this.representatives(nameB,j);
@@ -127,14 +147,32 @@ export class Lexicon {
       }
     }
     const score=cosine===null ? 0 : contextualEvidence(cosine,strongest,Math.max(this.cutoffs[i],this.cutoffs[j]),gloss);
+    let supported = null;
+    if (current && cosine >= .23 && score < .60) {
+      for (const [word, other] of [[nameA,j],[nameB,i]]) {
+        if (!this.extra.has(word)) continue;
+        for (const part of this.components.get(word) ?? []) {
+          const id = this.resolve(part);
+          if (id === undefined || id === other) continue;
+          const similarity = this.cosineIds(id, other);
+          const strength = contextualEvidence(similarity, similarity, Math.max(this.cutoffs[id], this.cutoffs[other]), false);
+          const combined = Math.min(.59, score + .07, strength - .03);
+          if (combined >= LINK_THRESHOLD && combined > (supported?.score ?? score)) {
+            supported = {score:combined, reason:'compoundContext', label:'Kontext und Wortbestandteil'};
+          }
+        }
+      }
+    }
     const reason=score>=LINK_THRESHOLD ? 'context' : 'weak';
     const family=cosine>=.31 && shared(this.families,nameA,nameB)
       ? {score:.72,reason:'family',label:labels.family} : null;
     const synonym=cosine>=.22 && shared(this.synonyms,nameA,nameB)
       ? {score:.88,reason:'synonym',label:labels.synonym} : null;
     const evidence=chooseEvidence({score,reason,label:reason==='context' && gloss ? 'Kontext und Definition' : labels[reason]},
-      family,synonym,this.semantics.edges.get(key),this.direct.get(nameA)?.get(nameB));
-    const result={...evidence,cosine,contextCosine:strongest};
+      supported,family,synonym,this.semantics.edges.get(pair),this.direct.get(nameA)?.get(nameB));
+    const result=current && cosine===null && evidence.score===0
+      ? {score:null,reason:'unavailable',label:'Keine Bewertung verfügbar',cosine,contextCosine:null}
+      : {...evidence,cosine,contextCosine:strongest};
     if (this.cache.size>=8192) this.cache.clear();
     this.cache.set(key,result);
     return result;
@@ -144,9 +182,9 @@ export class Lexicon {
     let dot=0;for(let k=0;k<300;k++)dot+=this.vectors[i*300+k]*this.vectors[j*300+k];
     return Math.max(-1,Math.min(1,dot/(this.norms[i]*this.norms[j])));
   }
-  cosine(a,b){const i=this.resolve(a),j=this.resolve(b);return i===undefined||j===undefined?null:this.cosineIds(i,j);}
+  cosine(a,b){const i=this.resolve(a)??this.extra.get(this.canonical(a)),j=this.resolve(b)??this.extra.get(this.canonical(b));return i===undefined||j===undefined?null:this.cosineIds(i,j);}
   relation(a,b,version=SCORING_VERSION){
-    if (version===SCORING_VERSION) return this.currentRelation(a,b);
+    if (usesDictionary(version)) return this.currentRelation(a,b,version);
     const legacy = version === LEGACY_SCORING_VERSION;
     const i=this.resolve(a),j=this.resolve(b);
     const nameA=this.canonical(a,version),nameB=this.canonical(b,version);
@@ -220,10 +258,10 @@ export async function loadLexicon(onProgress=()=>{},fetcher=fetch){
   const [manifest,rules]=await Promise.all(responses.map(r=>r.json()));
   if(manifest.version!==MODEL_VERSION||manifest.dimensions!==300||!Number.isSafeInteger(manifest.count)||manifest.count<1||manifest.count>200000||!Array.isArray(manifest.shards)||manifest.shards.length>100||manifest.shards.some(s=>!/^vectors-\d{2}\.i8$/.test(s.file)||!Number.isSafeInteger(s.rows)||s.rows<1)||manifest.shards.reduce((n,s)=>n+s.rows,0)!==manifest.count)throw new Error('Unbekannte Modellversion');
   const names=['forms.json','families.json','synonyms.json','calibration.json','direct.json','wiktionary.json'];
-  if(rules.version!==SCORING_VERSION||rules.modelVersion!==MODEL_VERSION||rules.count!==manifest.count||!Array.isArray(rules.files)||rules.files.length!==names.length||new Set(rules.files.map(f=>f.file)).size!==names.length||rules.files.some(f=>!names.includes(f.file)||!Number.isSafeInteger(f.bytes)||f.bytes<1||f.bytes>10000000))throw new Error('Ungültige Sprachdaten');
+  if(rules.version!==DICTIONARY_VERSION||rules.modelVersion!==MODEL_VERSION||rules.count!==manifest.count||!Array.isArray(rules.files)||rules.files.length!==names.length||new Set(rules.files.map(f=>f.file)).size!==names.length||rules.files.some(f=>!names.includes(f.file)||!Number.isSafeInteger(f.bytes)||f.bytes<1||f.bytes>10000000))throw new Error('Ungültige Sprachdaten');
   await verified(new TextEncoder().encode(JSON.stringify(manifest.words)),rules.vocabularySha256);
-  const vectors=new Int8Array(manifest.count*300),language={};let loaded=0,next=0,cursor=0;
-  const total=vectors.byteLength+rules.files.reduce((sum,f)=>sum+f.bytes,0);
+  const vectors=new Int8Array((manifest.count+SUPPLEMENT.count)*300),language={};let loaded=0,next=0,cursor=0;
+  const total=vectors.byteLength+SUPPLEMENT.metadata.bytes+rules.files.reduce((sum,f)=>sum+f.bytes,0);
   onProgress(0,total);const tasks=[];
   for(const shard of manifest.shards){const offset=cursor;cursor+=shard.rows*300;tasks.push(async()=>{
     const response=await fetcher('./data/fasttext/'+shard.file+'?sha='+shard.sha256);if(!response.ok)throw new Error('Wortvektoren konnten nicht geladen werden');
@@ -235,8 +273,25 @@ export async function loadLexicon(onProgress=()=>{},fetcher=fetch){
     const bytes=await response.arrayBuffer();if(bytes.byteLength!==file.bytes)throw new Error('Unvollständige Sprachdaten');
     await verified(bytes,file.sha256);language[file.file.replace('.json','')]=JSON.parse(new TextDecoder().decode(bytes));loaded+=bytes.byteLength;onProgress(loaded,total);
   });
+  let extra;
+  for (const [type, file] of Object.entries({metadata:SUPPLEMENT.metadata,vectors:SUPPLEMENT.vectors})) {
+    tasks.push(async () => {
+      const response = await fetcher('./data/fasttext/'+file.file+'?sha='+file.sha256);
+      if (!response.ok) throw new Error('Ergänzende Wortvektoren konnten nicht geladen werden');
+      const bytes = await response.arrayBuffer();
+      if (bytes.byteLength !== file.bytes) throw new Error('Unvollständige Ergänzungsdaten');
+      await verified(bytes,file.sha256);
+      if (type === 'metadata') extra = JSON.parse(new TextDecoder().decode(bytes));
+      else vectors.set(new Int8Array(bytes),manifest.count*300);
+      loaded += bytes.byteLength;
+      onProgress(loaded,total);
+    });
+  }
   async function worker(){while(next<tasks.length){const task=tasks[next++];await task();}}
-  await Promise.all(Array.from({length:4},worker));return new Lexicon(manifest,vectors,language);
+  await Promise.all(Array.from({length:4},worker));if (extra.words.length !== SUPPLEMENT.count || extra.cutoffs.length !== SUPPLEMENT.count) throw new Error('Ungültige Ergänzungsdaten');
+  language.calibration.cutoffs.push(...extra.cutoffs);
+  return new Lexicon({...manifest,baseCount:manifest.count,count:manifest.count+SUPPLEMENT.count,
+    words:manifest.words.concat(extra.words)},vectors,language);
 }
 export function links(words,lexicon,version,threshold=LINK_THRESHOLD) {
   const all=[];
