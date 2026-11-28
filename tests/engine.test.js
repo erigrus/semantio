@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {Lexicon,MODEL_VERSION,SCORING_VERSION,PREVIOUS_SCORING_VERSION,LEGACY_SCORING_VERSION,LINK_THRESHOLD,HARD_LINK_THRESHOLD,PREVIOUS_HARD_LINK_THRESHOLD,HARD_ATTEMPT_LIMIT,normalize,links,boardPath,averagePathStrength,puzzlePoints,formatPuzzlePoints,PAIRS,legacyDailyPair,dateKey,formatScore,loadLexicon} from '../engine.js';
+import {Lexicon,MODEL_VERSION,SCORING_VERSION,PREVIOUS_SCORING_VERSION,LEGACY_SCORING_VERSION,LINK_THRESHOLD,HARD_LINK_THRESHOLD,PREVIOUS_HARD_LINK_THRESHOLD,HARD_ATTEMPT_LIMIT,normalize,links,boardPath,averagePathStrength,puzzlePoints,puzzleReference,referencePuzzlePoints,formatPuzzlePoints,PAIRS,legacyDailyPair,dateKey,formatScore,loadLexicon} from '../engine.js';
 import {dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from '../daily-puzzles.js';
 import {DAILY_ROUTES, DAILY_START, MAX_ENDPOINT_SIMILARITY} from '../data/daily/catalog-v1.js';
 const manifest=JSON.parse(readFileSync(new URL('../data/fasttext/manifest.json',import.meta.url)));
@@ -115,20 +115,64 @@ test('Pruned visual graph retains bridges between dense semantic clusters',()=>{
  const edges=links(words,{score});assert.ok(edges.some(e=>e.a===6&&e.b===7));assert.ok(boardPath(words,edges).length);
 });
 
-test('Connection strength rewards equal efficiency but cannot outweigh a word or attempt', () => {
- assert.equal(puzzlePoints(3, 8, .8), 8_979);
- assert.equal(formatPuzzlePoints(8_979), '8.979');
- assert.ok(puzzlePoints(3, 8, .8) > puzzlePoints(3, 8, .6));
- for (let attempts = 1; attempts < 48; attempts++) {
-  for (let intermediateWords = 0; intermediateWords <= attempts; intermediateWords++) {
-   const better = puzzlePoints(intermediateWords, attempts, LINK_THRESHOLD);
-   assert.ok(better > puzzlePoints(intermediateWords, attempts + 1, 1));
-   if (intermediateWords < attempts) {
-    assert.ok(better > puzzlePoints(intermediateWords + 1, attempts, 1));
-   }
+test('Legacy scores remain reproducible', () => {
+ assert.equal(puzzlePoints(3, 8, .543), 8_954);
+ assert.equal(puzzlePoints(5, 6, .660), 8_965);
+ assert.equal(puzzlePoints(4, 11, .656), 8_565);
+});
+
+test('The reference score weights the shown Frost–Burg results fairly', () => {
+ const reference = puzzleReference(dailyRoute('2026-11-28'), lexicon, SCORING_VERSION, LINK_THRESHOLD);
+ assert.equal(reference.intermediateWords, 2);
+ assert.equal(referencePuzzlePoints(3, 8, .543, reference), 9_493);
+ assert.equal(referencePuzzlePoints(5, 6, .660, reference), 9_379);
+ assert.equal(referencePuzzlePoints(4, 11, .656, reference), 9_199);
+ assert.equal(formatPuzzlePoints(9_493), '9.493');
+});
+
+test('Strength breaks efficiency ties and cannot reverse the ranking across tiers', () => {
+ const reference = {intermediateWords: 3, strength: .627};
+ assert.equal(referencePuzzlePoints(3, 3, .627, reference), 10_000);
+ assert.equal(referencePuzzlePoints(2, 5, .627, reference), 10_000);
+ assert.equal(referencePuzzlePoints(3, 3, .626, reference), 9_999);
+ assert.equal(referencePuzzlePoints(2, 2, .5, reference), 10_000);
+ assert.equal(referencePuzzlePoints(4, 6, .6, reference), referencePuzzlePoints(3, 8, .6, reference));
+ assert.ok(referencePuzzlePoints(4, 6, .8, reference) > referencePuzzlePoints(3, 8, .6, reference));
+ for (let attempts = 1; attempts <= 48; attempts++) {
+  for (let intermediateWords = 1; intermediateWords <= attempts; intermediateWords++) {
+   const points = referencePuzzlePoints(intermediateWords, attempts, LINK_THRESHOLD, reference);
+   assert.ok(points > 0 && points <= 10_000);
+   if (attempts < 48) assert.ok(points >= referencePuzzlePoints(intermediateWords, attempts + 1, 1, reference));
+   if (intermediateWords < attempts) assert.ok(points >= referencePuzzlePoints(intermediateWords + 1, attempts, 1, reference));
   }
  }
- assert.equal(puzzlePoints(0, 0, 1), 10_000);
+});
+
+test('Every current daily and practice reference can actually earn 10,000 points in both modes', () => {
+ for (const hard of [false, true]) {
+  const threshold = hard ? HARD_LINK_THRESHOLD : LINK_THRESHOLD;
+  const limit = hard ? HARD_ATTEMPT_LIMIT : 48;
+  const start = Date.parse(DAILY_START + 'T00:00:00Z');
+  const daily = DAILY_ROUTES.map((_, i) => dailyRoute(new Date(start + i * 86_400_000).toISOString().slice(0, 10), hard));
+  const practice = PAIRS.map(([a, b]) => practiceRoute(a, b, hard));
+  for (const route of [...daily, ...practice]) {
+   const reference = puzzleReference(route, lexicon, SCORING_VERSION, threshold);
+   assert.ok(reference, route.join(' → '));
+   const sent = [reference.route[0], reference.route.at(-1)];
+   let points;
+   for (const word of reference.route.slice(1, -1)) {
+    sent.push(word);
+    const edges = links(sent, lexicon, SCORING_VERSION, threshold);
+    const winning = boardPath(sent, edges);
+    if (!winning.length) continue;
+    assert.equal(sent.length, reference.route.length);
+    assert.ok(sent.length - 2 <= limit);
+    points = referencePuzzlePoints(winning.length - 2, sent.length - 2, averagePathStrength(winning, edges), reference);
+    break;
+   }
+   assert.equal(points, 10_000, route.join(' → '));
+  }
+ }
 });
 
 test('The shortest path uses the stronger chain when multiple paths have the same length', () => {

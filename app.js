@@ -1,9 +1,12 @@
-import {loadLexicon, MODEL_VERSION, usesDictionary, SCORING_VERSION, LEGACY_SCORING_VERSION, LINK_THRESHOLD, HARD_LINK_THRESHOLD, PREVIOUS_HARD_LINK_THRESHOLD, HARD_ATTEMPT_LIMIT, MAX_PUZZLE_POINTS, POINTS_PER_WORD, MAX_SIMILARITY_BONUS, puzzlePoints, averagePathStrength, formatPuzzlePoints, formatScore, normalize, links, boardPath, dateKey, PAIRS} from './engine.js?v=15';
-import {dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from './daily-puzzles.js?v=5';
+import {loadLexicon, MODEL_VERSION, usesDictionary, SCORING_VERSION, LEGACY_SCORING_VERSION, LINK_THRESHOLD, HARD_LINK_THRESHOLD, PREVIOUS_HARD_LINK_THRESHOLD, HARD_ATTEMPT_LIMIT, MAX_PUZZLE_POINTS, POINTS_PER_WORD, POINTS_PER_INTERMEDIATE, POINTS_PER_ATTEMPT, MAX_SIMILARITY_BONUS, puzzlePoints, puzzleEfficiency, puzzleReference, referencePuzzlePoints, averagePathStrength, formatPuzzlePoints, formatScore, normalize, links, boardPath, dateKey, PAIRS} from './engine.js?v=16';
+import {dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from './daily-puzzles.js?v=6';
 import {WordGraph} from './word-graph.js?v=4';
 import {STORAGE_PREFIX,migrateStorage,readStorage,writeStorage} from './storage.js?v=5';
 const $=id=>document.getElementById(id);
+const REFERENCE_POINTS_START = '2026-11-29';
+const REFERENCE_POINTS_VERSION = 2;
 let lexicon, state, mode='daily', selected=null, edges=[], winning=[], saveAvailable=true;
+let scoreReference = null;
 migrateStorage();
 const read=readStorage;
 function write(key,value){if(!writeStorage(key,value))saveAvailable=false;}
@@ -20,6 +23,7 @@ const currentThreshold = () => hardMode ? (state?.hardThreshold ?? HARD_LINK_THR
 const attemptLimit = () => hardMode ? HARD_ATTEMPT_LIMIT : 48;
 const roundPrefix = () => gamePrefix + (hardMode ? 'hard:' : '');
 const roundKey = () => roundPrefix() + (mode === 'daily' ? activeDate : 'practice');
+const usesReferencePoints = () => state?.pointsVersion === REFERENCE_POINTS_VERSION;
 function save(){write(roundKey(),state);}
 function fresh(pair){return {words:[...pair],rulesVersion:SCORING_VERSION,finished:false,won:false,hints:0,recorded:false};}
 function validState(value,pair){return value&&Array.isArray(value.words)&&value.words.length>=2&&value.words.length<=attemptLimit()+2&&value.words.every(w=>typeof w==='string'&&lexicon.has(w))&&new Set(value.words).size===value.words.length&&(!pair||(value.words[0]===pair[0]&&value.words[1]===pair[1]));}
@@ -27,17 +31,29 @@ function start(nextMode,newGame=false){
  mode=nextMode;selected=null;
  const pair=mode==='daily'?dailyPair(activeDate):PAIRS[Math.floor(Math.random()*PAIRS.length)];
  const previous=read(roundKey(),null);
- state=!newGame&&validState(previous,mode==='daily'?pair:null)?previous:fresh(pair);
- // Completed rounds keep the matching rules that were used for their result.
- state.rulesVersion = state.finished && state.recorded
+ const restoring = !newGame && validState(previous,mode==='daily'?pair:null);
+ state = restoring ? previous : fresh(pair);
+ const keepRules = restoring && (state.finished && state.recorded || usesReferencePoints());
+ // Keep the matching version for recorded results and rounds with a reference.
+ state.rulesVersion = keepRules
   ? (state.rulesVersion ?? LEGACY_SCORING_VERSION)
   : SCORING_VERSION;
+ if (mode === 'daily') {
+  const useReference = activeDate >= REFERENCE_POINTS_START && (!state.finished || usesReferencePoints());
+  state.pointsVersion = useReference ? REFERENCE_POINTS_VERSION : 1;
+ } else if (!restoring) {
+  state.pointsVersion = today >= REFERENCE_POINTS_START ? REFERENCE_POINTS_VERSION : 1;
+ }
  if (hardMode) {
   // Rounds with guesses keep the threshold they started with.
   state.hardThreshold = state.words.length > 2 && state.hardThreshold !== HARD_LINK_THRESHOLD
    ? PREVIOUS_HARD_LINK_THRESHOLD
    : HARD_LINK_THRESHOLD;
  }
+ scoreReference = usesReferencePoints()
+  ? puzzleReference(solutionRoute(), lexicon, state.rulesVersion, currentThreshold())
+  : null;
+ if (usesReferencePoints() && !scoreReference) throw new Error('Ungültiger Referenzweg');
  wordGraph.reset();
  $('daily').classList.toggle('active',mode==='daily');$('practice').classList.toggle('active',mode==='practice');
  $('difficulty').setAttribute('aria-pressed', String(hardMode));
@@ -87,12 +103,16 @@ function render(){
  save();
 }
 function solutionResult() {
- const intermediateWords = winning.length - 2;
  const attempts = state.words.length - 2;
+ if (!state.won) return {points:0, summary:`Rätsel ungelöst · ${attempts} Versuche`};
+ const intermediateWords = winning.length - 2;
  const strength = averagePathStrength(winning, edges);
+ const efficiency = scoreReference ? ` · Effizienzkosten ${puzzleEfficiency(intermediateWords, attempts)}` : '';
  return {
-  points: puzzlePoints(intermediateWords, attempts, strength),
-  summary: `${intermediateWords} ${intermediateWords === 1 ? 'Zwischenwort' : 'Zwischenwörter'} im kürzesten Weg · ${attempts} ${attempts === 1 ? 'Versuch' : 'Versuche'} · Ø ${formatScore(strength)} Verbindungsstärke`,
+  points: scoreReference
+   ? referencePuzzlePoints(intermediateWords, attempts, strength, scoreReference)
+   : puzzlePoints(intermediateWords, attempts, strength),
+  summary: `${intermediateWords} ${intermediateWords === 1 ? 'Zwischenwort' : 'Zwischenwörter'} im kürzesten Weg · ${attempts} ${attempts === 1 ? 'Versuch' : 'Versuche'} · Ø ${formatScore(strength)} Verbindungsstärke${efficiency}`,
  };
 }
 
@@ -112,13 +132,13 @@ function showResult() {
  const detail = document.createElement('p');
  const button = document.createElement('button');
  button.className = 'primary';
+ const {points, summary} = solutionResult();
+ const score = document.createElement('p');
+ score.className = 'puzzle-points';
+ score.textContent = `${formatPuzzlePoints(points)} von ${formatPuzzlePoints(MAX_PUZZLE_POINTS)} Punkten`;
 
  if (state.won) {
-  const {points, summary} = solutionResult();
   heading.textContent = 'Verbunden. Gut gedacht!';
-  const score = document.createElement('p');
-  score.className = 'puzzle-points';
-  score.textContent = `${formatPuzzlePoints(points)} von ${formatPuzzlePoints(MAX_PUZZLE_POINTS)} Punkten`;
   detail.textContent = `${summary}. ${state.hints ? 'Mit Hinweis.' : 'Ohne Hinweis.'}`;
   button.textContent = 'Ergebnis teilen ↗';
   button.onclick = share;
@@ -129,10 +149,19 @@ function showResult() {
    ? `Nach ${HARD_ATTEMPT_LIMIT} Versuchen sind die beiden Wörter noch nicht verbunden.`
    : 'Die beiden Seiten sind noch getrennt. Entdecke eine mögliche Kette oder versuche ein Übungsrätsel.';
   button.textContent = 'Mögliche Verbindung ansehen';
-  const route = solutionRoute();
+  const route = scoreReference?.route ?? solutionRoute();
   button.onclick = () => feedback(route.map(title).join(' → '));
-  result.replaceChildren(heading, detail);
+  result.replaceChildren(heading);
+  if (usesReferencePoints()) result.append(score);
+  result.append(detail);
   if (route.length) result.append(button);
+  if (usesReferencePoints()) {
+   const shareResult = document.createElement('button');
+   shareResult.className = 'text-button';
+   shareResult.textContent = 'Ergebnis teilen ↗';
+   shareResult.onclick = share;
+   result.append(shareResult);
+  }
  }
  result.hidden = false;
 }
@@ -140,11 +169,12 @@ function showResult() {
 async function share() {
  const route = winning.map(i => title(state.words[i])).join(' → ');
  const {points, summary} = solutionResult();
+ const difficulty = hardMode ? `Hardmode (${Math.round(currentThreshold()*100)} %)` : 'Normalmodus';
  const text = [
-  `Semantio · ${mode === 'daily' ? activeDate : 'Übung'}${hardMode ? ` · Hardmode (${Math.round(currentThreshold()*100)} %)` : ''}`,
+  `Semantio · ${mode === 'daily' ? activeDate : 'Übung'} · ${difficulty} · Wertung ${state.pointsVersion ?? 1}`,
   `🔵 ${title(state.words[0])} ↔ ${title(state.words[1])} 🔴`,
-  `${formatPuzzlePoints(points)}/${formatPuzzlePoints(MAX_PUZZLE_POINTS)} Punkte · ${summary}${state.hints ? ' · mit Hinweis' : ''}`,
-  ...(preferences.sharePath ? [route] : []),
+  `${formatPuzzlePoints(points)}/${formatPuzzlePoints(MAX_PUZZLE_POINTS)} Punkte · ${summary} · ${state.hints ? 'mit Hinweis' : 'ohne Hinweis'}`,
+  ...(preferences.sharePath && state.won ? [route] : []),
   new URL('./', location.href).href,
  ].join('\n');
  try{if(navigator.share&&navigator.canShare?.({text}))await navigator.share({text});else{await navigator.clipboard.writeText(text);feedback('Dein Ergebnis wurde kopiert.');}}catch(e){if(e.name==='AbortError')return;openModal('<h2>Dein Ergebnis</h2><p>Kopiere diesen Text zum Teilen:</p><textarea id="share-text" rows="6" style="width:100%;padding:12px"></textarea>');$('share-text').value=text;$('share-text').select();}}
@@ -169,7 +199,13 @@ $('difficulty').onclick=()=>{
  write(STORAGE_PREFIX+'settings',preferences);
  start(mode);
 };
-$('help').onclick=()=>openModal(`<h2>Wörter verbinden. Gedanken folgen.</h2><p>Dein Ziel: Verbinde das blaue und das rote Wort durch eine Kette verwandter Bedeutungen.</p><div class="example-chain"><b>Startwort</b> → verwandtes Wort → … → <b>Zielwort</b></div><ol><li>Gib ein deutsches Wort ein. Es wird mit allen Wörtern auf dem Brett verglichen.</li><li>Ab ${Math.round(currentThreshold()*100)} % Verbindungsstärke entsteht eine Verbindung. Die stärksten Kanten und ein zusammenhängendes Gerüst bleiben sichtbar. So geht ein gültiger Weg auch in einem dichten Netz nicht verloren.</li><li>Sobald ein Weg von Blau nach Rot führt, hast du gewonnen. Von ${formatPuzzlePoints(MAX_PUZZLE_POINTS)} Punkten gehen je ${POINTS_PER_WORD} Punkte für jedes aufs Brett gesetzte Wort und für jedes Zwischenwort im kürzesten Lösungsweg ab. Die durchschnittliche Verbindungsstärke bringt bis zu ${MAX_SIMILARITY_BONUS} Bonuspunkte. Jeder gesparte Versuch oder jedes gesparte Zwischenwort zählt also mehr als der gesamte Bonus. Bei gleich kurzen Lösungswegen zählt der mit der höchsten durchschnittlichen Verbindungsstärke.</li></ol><p>Im normalen Modus hast du Platz für 50 Wörter. Im Tagesrätsel kannst du von Anfang an einen Hinweis holen. Im Hardmode hast du ${HARD_ATTEMPT_LIMIT} Versuche. In neuen Hardmode-Runden verbinden sich Wörter ab ${Math.round(HARD_LINK_THRESHOLD*100)} %. Du spielst ohne Hinweise. Nach einer Niederlage kannst du einen möglichen Lösungsweg ansehen.</p><p>Die Verbindungsstärke berücksichtigt die Grundformen, Kontextnähe und Wörterbuchbelege. Bei „Spielplatz“ und „spielen“ zeigt das Spiel den belegten Wortbestandteil an. Auch direkte Begriffsbeziehungen zählen, etwa „Armbanduhr ist eine Uhr“. Einzahl, Mehrzahl und erkannte Beugungen werden gemeinsam betrachtet; dieselbe Grundform zählt nur einmal. Bei jedem Wort siehst du den Grund für seine Beziehungen. Der Prozentwert ist ein Spielwert, keine Wahrscheinlichkeit. Auch Gegenteile können durch ihren gemeinsamen Kontext verbunden sein.</p><button class="primary" id="understood">Los geht’s ↗</button>`);
+function pointsHelp() {
+ if (!usesReferencePoints()) {
+  return `Von ${formatPuzzlePoints(MAX_PUZZLE_POINTS)} Punkten gehen für jedes Zwischenwort und jeden Versuch je ${POINTS_PER_WORD} Punkte ab. Die durchschnittliche Verbindungsstärke bringt bis zu ${POINTS_PER_WORD-1} Bonuspunkte.`;
+ }
+ return `Der Referenzweg ist ${formatPuzzlePoints(MAX_PUZZLE_POINTS)} Punkte wert. Für jedes Zwischenwort im kürzesten Weg zählen ${POINTS_PER_INTERMEDIATE} Effizienzkosten, für jeden Versuch zusätzlich ${POINTS_PER_ATTEMPT}. Bei niedrigeren Kosten bekommst du volle Punkte. Bei gleichen Kosten reicht die Stärke des Referenzwegs für volle Punkte. Die Verbindungsstärke macht innerhalb einer Stufe bis zu ${MAX_SIMILARITY_BONUS} Punkte aus. Bei gleicher Punktzahl zählen zuerst niedrigere Kosten und dann stärkere Verbindungen. Vergleicht Ergebnisse mit und ohne Hinweis jeweils getrennt.`;
+}
+$('help').onclick=()=>openModal(`<h2>Wörter verbinden. Gedanken folgen.</h2><p>Dein Ziel: Verbinde das blaue und das rote Wort durch eine Kette verwandter Bedeutungen.</p><div class="example-chain"><b>Startwort</b> → verwandtes Wort → … → <b>Zielwort</b></div><ol><li>Gib ein deutsches Wort ein. Es wird mit allen Wörtern auf dem Brett verglichen.</li><li>Ab ${Math.round(currentThreshold()*100)} % Verbindungsstärke entsteht eine Verbindung. Die stärksten Kanten und ein zusammenhängendes Gerüst bleiben sichtbar. So geht ein gültiger Weg auch in einem dichten Netz nicht verloren.</li><li>Sobald ein Weg von Blau nach Rot führt, hast du gewonnen. ${pointsHelp()} Bei gleich kurzen Lösungswegen zählt der mit der höchsten durchschnittlichen Verbindungsstärke.</li></ol><p>Im normalen Modus hast du Platz für 50 Wörter. Im Tagesrätsel kannst du von Anfang an einen Hinweis holen. Im Hardmode hast du ${HARD_ATTEMPT_LIMIT} Versuche. In neuen Hardmode-Runden verbinden sich Wörter ab ${Math.round(HARD_LINK_THRESHOLD*100)} %. Du spielst ohne Hinweise. Nach einer Niederlage kannst du einen möglichen Lösungsweg ansehen.</p><p>Die Verbindungsstärke berücksichtigt die Grundformen, Kontextnähe und Wörterbuchbelege. Bei „Spielplatz“ und „spielen“ zeigt das Spiel den belegten Wortbestandteil an. Auch direkte Begriffsbeziehungen zählen, etwa „Armbanduhr ist eine Uhr“. Einzahl, Mehrzahl und erkannte Beugungen werden gemeinsam betrachtet; dieselbe Grundform zählt nur einmal. Bei jedem Wort siehst du den Grund für seine Beziehungen. Der Prozentwert ist ein Spielwert, keine Wahrscheinlichkeit. Auch Gegenteile können durch ihren gemeinsamen Kontext verbunden sein.</p><button class="primary" id="understood">Los geht’s ↗</button>`);
 $('modal').addEventListener('click',e=>{if(e.target.id==='understood'){$('modal').close();write('semantio:seenHelp',true);}});
 $('stats').onclick=()=>{const s=read(roundPrefix()+'stats',{games:0,wins:0,best:null,daily:[]});openModal(`<h2>Deine Verbindungen${hardMode?' im Hardmode':''}</h2><div class="stat-grid"><div><strong>${Number(s.games)||0}</strong><span>Abgeschlossene Spiele</span></div><div><strong>${s.games?Math.round(s.wins/s.games*100):0}%</strong><span>Gewonnen</span></div><div><strong>${s.best??'–'}</strong><span>Wenigste Zwischenwörter</span></div></div><p>${s.daily.length} Tagesrätsel gelöst. Die Statistik und dein Fortschritt werden nur in diesem Browser gespeichert${saveAvailable?'.':' – der Browserspeicher ist derzeit nicht verfügbar.'}</p>`);};
 $('settings').onclick=()=>{openModal(`<h2>Dein Spiel, dein Stil.</h2><label class="setting-row">Dunkler Modus<input id="dark-setting" type="checkbox" ${preferences.dark?'checked':''}></label><label class="setting-row">Lösungsweg beim Teilen zeigen<input id="share-setting" type="checkbox" ${preferences.sharePath?'checked':''}></label><p>Deine Einstellungen gelten nur für diesen Browser.</p><label class="setting-row">Vergangenes Tagesrätsel<input id="archive-date" type="date" min="2026-01-01" max="${today}" value="${activeDate}"></label><button class="text-button" id="archive-open">Rätsel öffnen ↗</button>`);
@@ -177,7 +213,7 @@ $('settings').onclick=()=>{openModal(`<h2>Dein Spiel, dein Stil.</h2><label clas
 };
 $('privacy').onclick=()=>openModal('<h2>Datenschutz</h2><p>Semantio benötigt kein Konto und setzt keine Analyse- oder Werbe-Cookies. Fortschritt, Statistik und Einstellungen liegen im lokalen Speicher deines Browsers. Du kannst sie über die Website-Daten deines Browsers löschen.</p><p>Die Seite wird von GitHub Pages bereitgestellt. Beim Aufruf verarbeitet GitHub technische Verbindungsdaten, darunter deine IP-Adresse. Die Schriftarten werden von Google Fonts geladen; dabei wird ebenfalls eine Verbindung zu Google hergestellt.</p><p>Beim Teilen wird erst auf deinen Klick die Teilen- oder Zwischenablagefunktion deines Geräts geöffnet. Es gibt keine Bestenliste oder Übermittlung deiner eingegebenen Wörter an einen Spielserver.</p><p><a href="https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">GitHub-Datenschutzerklärung ↗</a></p>');
 $('about').onclick=()=>openModal('<h2>Finde, was Wörter verbindet.</h2><p>Semantio ist ein eigenständiges deutsches Wortverbindungsspiel, inspiriert von <a href="https://linxicon.com" target="_blank" rel="noopener">Linxicon von Trainwreck Labs</a>. Dieses Projekt ist nicht mit dem Original verbunden.</p><p>Bedeutungsmodell: <a href="https://fasttext.cc/docs/en/crawl-vectors.html" target="_blank" rel="noopener">Meta fastText cc.de.300</a>, trainiert auf Common Crawl und Wikipedia. Das ist dieselbe öffentliche Modellbasis, die <a href="https://kontexto.de/blog/wie-funktioniert-fasttext/" target="_blank" rel="noopener">Kontexto</a> nennt. Semantio verwendet eine eigene Wortauswahl und Aufbereitung; die Werte sind nicht identisch mit Kontextos Rängen. Die Vektoren werden zentriert, um drei Hauptkomponenten bereinigt und für den Browser komprimiert. Vektordaten: <a href="https://creativecommons.org/licenses/by-sa/3.0/deed.de" target="_blank" rel="noopener">CC BY-SA 3.0</a>, © Meta / fastText-Autoren. Wortlistenfilter: wordfreq (© Robyn Speer und Mitwirkende, CC BY-SA 4.0) und <a href="https://www.openthesaurus.de" target="_blank" rel="noopener">OpenThesaurus</a>, © Daniel Naber und Mitwirkende, CC BY-SA 4.0. Ergänzt werden Wörterbuch-Synonyme aus OpenThesaurus, Grundformen aus der deutschen Lemmaliste von Michal Boleslav Měchura (ODbL 1.0) und Wortfamilien aus DErivCELEX v2 der Universität Stuttgart (CC BY-SA 3.0). Die Auswertung gewichtet den Kontext der Grundformen und nutzt belegte Wortbestandteile, Begriffsbeziehungen und Hinweise aus Definitionen des <a href="https://de.wiktionary.org" target="_blank" rel="noopener">deutschen Wiktionarys</a> (Mitwirkende des Wiktionarys, CC BY-SA 4.0). Die genauen Quellen und Änderungen stehen in der <a href="__SEMANTIO_REPOSITORY_URL__/blob/main/data/relationships/NOTICE.md" target="_blank" rel="noopener">Datendokumentation</a>.</p><p>Die Tagespaare werden automatisch zusammengestellt. Die Startwörter haben unter 10 % Verbindungsstärke und lassen sich über eine geprüfte Wortkette verbinden. Das Rätsel wechselt um Mitternacht in deiner lokalen Zeitzone.</p><p><a href="__SEMANTIO_REPOSITORY_URL__" target="_blank" rel="noopener">Quellcode & technische Dokumentation ↗</a></p>');
-$('clue').onclick=()=>{if(!state||state.finished||hardMode||mode!=='daily')return;const route=solutionRoute(),next=route.slice(1,-1).find(w=>!state.words.some(word=>lexicon.canonical(word)===lexicon.canonical(w)));if(next){state.hints++;save();feedback('Ein Wort auf einem möglichen Weg: '+title(next));$('word').value=next;$('word').focus();}else feedback('Alle Wörter eines möglichen Wegs sind vorhanden. Prüfe die Verbindungen.');};
+$('clue').onclick=()=>{if(!state||state.finished||hardMode||mode!=='daily')return;const route=scoreReference?.route??solutionRoute(),next=route.slice(1,-1).find(w=>!state.words.some(word=>lexicon.canonical(word)===lexicon.canonical(w)));if(next){state.hints++;save();feedback('Ein Wort auf einem möglichen Weg: '+title(next));$('word').value=next;$('word').focus();}else feedback('Alle Wörter eines möglichen Wegs sind vorhanden. Prüfe die Verbindungen.');};
 function tick() {
  const now = new Date();
  const currentDate = dateKey(now);

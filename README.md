@@ -45,6 +45,12 @@ Das lokale Kalenderdatum bestimmt den Eintrag. Kein Wortpaar kommt in den ersten
 
 `node scripts/build-daily-puzzles.mjs` reproduziert die Datumsfolge. `node scripts/build-puzzle-routes.mjs` prüft und aktualisiert ihre Lösungswege für die aktuellen Regeln.
 
+### Punktewertung
+
+Ab dem Tagesrätsel vom 29.11.2026 gilt Wertung 2, auch für ab diesem Datum gestartete Übungsrunden. Der geprüfte Referenzweg ist 10.000 Punkte wert. Die Effizienzkosten betragen 120 je Zwischenwort im kürzesten Lösungsweg und 60 je akzeptierter Eingabe. Der Abstand zu den Effizienzkosten des Referenzwegs bestimmt die Punktestufe. Die durchschnittliche Verbindungsstärke macht innerhalb der Stufe bis zu 59 Punkte aus. Bei gleicher Punktzahl entscheiden zuerst die Effizienzkosten, dann die Verbindungsstärke. Ungelöste Runden erhalten 0 Punkte.
+
+Geteilte Ergebnisse zeigen Modus, Wertungsversion und Hinweisstatus. Für frühere Tagesrätsel und bereits gespeicherte Übungsrunden gilt weiterhin deren ursprüngliche Wertung.
+
 ## Spielstände und Umbenennung
 
 Das Spiel heißt seit 17.11.2026 **Semantio**. Runden und Statistiken verwenden `semantio:fasttext-de-abtt3-v1:*`; Einstellungen liegen unter `semantio:settings`. Beim nächsten Aufruf werden bisherige `linxikon:*`-Einträge automatisch kopiert. Bereits vorhandene neuere Semantio-Spielstände werden dabei nicht überschrieben. Die ursprünglichen Einträge bleiben erhalten; bei gesperrtem oder vollem Speicher können sie weiterhin gelesen werden.

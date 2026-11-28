@@ -17,13 +17,30 @@ const MIN_BASE_COSINE = .21;
 const MIN_CONTEXT_COSINE = .25;
 export const MAX_PUZZLE_POINTS = 10_000;
 export const POINTS_PER_WORD = 100;
-export const MAX_SIMILARITY_BONUS = POINTS_PER_WORD - 1;
+export const POINTS_PER_INTERMEDIATE = 120;
+export const POINTS_PER_ATTEMPT = 60;
+export const MAX_SIMILARITY_BONUS = POINTS_PER_ATTEMPT - 1;
 
 export function puzzlePoints(intermediateWords, attempts, averageStrength) {
   const efficiencyPoints = MAX_PUZZLE_POINTS - (intermediateWords + attempts) * POINTS_PER_WORD;
-  // The bonus is smaller than the cost of a single word or attempt.
-  const bonus = Math.round(averageStrength * MAX_SIMILARITY_BONUS);
+  const bonus = Math.round(averageStrength * (POINTS_PER_WORD - 1));
   return Math.min(MAX_PUZZLE_POINTS, efficiencyPoints + bonus);
+}
+
+export function puzzleEfficiency(intermediateWords, attempts) {
+  return intermediateWords * POINTS_PER_INTERMEDIATE + attempts * POINTS_PER_ATTEMPT;
+}
+
+export function referencePuzzlePoints(intermediateWords, attempts, averageStrength, reference) {
+  const cost = puzzleEfficiency(intermediateWords, attempts);
+  const referenceCost = puzzleEfficiency(reference.intermediateWords, reference.intermediateWords);
+  if (cost < referenceCost) return MAX_PUZZLE_POINTS;
+
+  // Compare strength at the same precision shown to players.
+  const strength = Math.round(averageStrength * 1000);
+  const target = cost === referenceCost ? Math.round(reference.strength * 1000) : 1000;
+  const strengthPenalty = Math.ceil(MAX_SIMILARITY_BONUS * Math.max(0, target - strength) / target);
+  return MAX_PUZZLE_POINTS - (cost - referenceCost) - strengthPenalty;
 }
 
 const percent = new Intl.NumberFormat('de-DE', {minimumFractionDigits: 1, maximumFractionDigits: 1});
@@ -334,6 +351,27 @@ export function boardPath(words, edges) {
     }
   }
   return [];
+}
+
+export function puzzleReference(route, lexicon, version, threshold) {
+  if (!route || route.length < 3) return null;
+  const words = [route[0], route.at(-1)];
+  for (const word of route.slice(1, -1)) {
+    words.push(word);
+    const edges = links(words, lexicon, version, threshold);
+    const path = boardPath(words, edges);
+    if (!path.length) continue;
+    // Replay just the winning chain if a reference includes any unused words.
+    if (path.length < words.length) {
+      return puzzleReference(path.map(index => words[index]), lexicon, version, threshold);
+    }
+    return {
+      route: path.map(index => words[index]),
+      intermediateWords: path.length - 2,
+      strength: averagePathStrength(path, edges),
+    };
+  }
+  return null;
 }
 
 export function averagePathStrength(path, edges) {
