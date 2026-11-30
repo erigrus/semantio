@@ -79,3 +79,14 @@ To regenerate using Python 3.11 or later, download the German Wiktionary
 `raw-wiktextract-data.jsonl.gz` from Kaikki and run
 `python scripts/build-wiktionary-relations.py /path/to/raw-wiktextract-data.jsonl.gz`.
 Then run `node scripts/build-puzzle-routes.mjs` and `npm test`.
+
+## definitions.json — indexed terms from German Wiktionary definitions
+
+The source and license match the Wiktionary material above. The adapted index
+is distributed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+It keeps selected terms from up to two senses per word, weighting by frequency
+in the definitions. Explicit mentions and inferred compound constituents are
+stored separately. Index entries omit the original definition sentences.
+
+Rebuild the index and its manifest with
+`python scripts/build-definition-evidence.py /path/to/raw-wiktextract-data.jsonl.gz`.

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {Lexicon,MODEL_VERSION,SCORING_VERSION,PREVIOUS_SCORING_VERSION,LEGACY_SCORING_VERSION,LINK_THRESHOLD,HARD_LINK_THRESHOLD,PREVIOUS_HARD_LINK_THRESHOLD,HARD_ATTEMPT_LIMIT,normalize,links,boardPath,averagePathStrength,puzzlePoints,puzzleReference,referencePuzzlePoints,formatPuzzlePoints,PAIRS,legacyDailyPair,dateKey,formatScore,loadLexicon} from '../engine.js';
+import {Lexicon,MODEL_VERSION,SCORING_VERSION,SUPPLEMENT_VERSION,PREVIOUS_SCORING_VERSION,LEGACY_SCORING_VERSION,LINK_THRESHOLD,HARD_LINK_THRESHOLD,PREVIOUS_HARD_LINK_THRESHOLD,HARD_ATTEMPT_LIMIT,normalize,links,boardPath,averagePathStrength,puzzlePoints,puzzleReference,referencePuzzlePoints,formatPuzzlePoints,PAIRS,legacyDailyPair,dateKey,formatScore,loadLexicon} from '../engine.js';
 import {dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from '../daily-puzzles.js';
 import {DAILY_ROUTES, DAILY_START, MAX_ENDPOINT_SIMILARITY} from '../data/daily/catalog-v1.js';
 const manifest=JSON.parse(readFileSync(new URL('../data/fasttext/manifest.json',import.meta.url)));
@@ -14,10 +14,32 @@ test('Supplemented compounds retain distinct contextual scores and preserve arch
     const value = lexicon.score('Eisblock',related);
     assert.ok(value >= LINK_THRESHOLD);
     assert.equal(value,lexicon.score(related,'Eisblock'));
+    assert.equal(value,lexicon.score('Eisblock',related,SUPPLEMENT_VERSION));
     assert.equal(lexicon.score('Eisblock',related,'de-relations-v4'),0);
   }
   for (const other of ['Burg','Verlies']) assert.ok(lexicon.score('Eisblock',other) < LINK_THRESHOLD);
   assert.ok(lexicon.score('Schneeball','Winter') > lexicon.score('Schneeball','Schreibtisch'));
+});
+test('German definitions support weak context across domains while holding back controls', () => {
+ for (const [a, b] of [
+  ['Webseite','Internet'], ['Webseite','Server'], ['Internet','Server'], ['Cloud','Internet'],
+  ['Cloud','Server'], ['Socke','Fuß'], ['Krankheit','Krankenhaus'], ['Buch','Papier'],
+ ]) {
+  assert.ok(lexicon.score(a,b,SUPPLEMENT_VERSION) < LINK_THRESHOLD, a + '/' + b);
+  const relation = lexicon.relation(a,b);
+  assert.equal(relation.reason, 'definition', a + '/' + b);
+  assert.ok(relation.score >= LINK_THRESHOLD);
+  assert.deepEqual(lexicon.relation(b,a), relation);
+ }
+ for (const [a,b] of [['Klang','Körper'], ['Ufer','Waldgebiet'], ['Webseite','Himmel'], ['Cloud','Himmel']]) {
+  assert.ok(lexicon.score(a,b) < LINK_THRESHOLD, a + '/' + b);
+ }
+ const board = ['webseite','himmel','cloud','internet','server'];
+ assert.deepEqual(links(board,lexicon,SUPPLEMENT_VERSION), []);
+ assert.ok(links(board,lexicon).length > 0);
+ assert.deepEqual(boardPath(board,links(board,lexicon)), []);
+ board.push('wolke');
+ assert.ok(boardPath(board,links(board,lexicon)).length);
 });
 test('German normalization and vector coverage',()=>{assert.equal(normalize('  BÄUME  '),'bäume');for(const word of ['Wasser','Bäume','Straße','Sonnenlicht','Erdbeere','Himbeere'])assert.ok(lexicon.has(word),word);assert.ok(!lexicon.has('xyzabcxyz'));assert.equal(lexicon.score('xyzabcxyz','wasser'),null);});
 test('Cosine uses vector direction, supports negative values, and is symmetric',()=>{
@@ -148,7 +170,7 @@ test('Strength breaks efficiency ties and cannot reverse the ranking across tier
  }
 });
 
-test('Every current daily and practice reference can actually earn 10,000 points in both modes', () => {
+test('Every published daily and practice reference can still earn 10,000 points in both modes', () => {
  for (const hard of [false, true]) {
   const threshold = hard ? HARD_LINK_THRESHOLD : LINK_THRESHOLD;
   const limit = hard ? HARD_ATTEMPT_LIMIT : 48;
@@ -156,7 +178,7 @@ test('Every current daily and practice reference can actually earn 10,000 points
   const daily = DAILY_ROUTES.map((_, i) => dailyRoute(new Date(start + i * 86_400_000).toISOString().slice(0, 10), hard));
   const practice = PAIRS.map(([a, b]) => practiceRoute(a, b, hard));
   for (const route of [...daily, ...practice]) {
-   const reference = puzzleReference(route, lexicon, SCORING_VERSION, threshold);
+   const reference = puzzleReference(route, lexicon, SUPPLEMENT_VERSION, threshold);
    assert.ok(reference, route.join(' → '));
    const sent = [reference.route[0], reference.route.at(-1)];
    let points;
@@ -165,7 +187,6 @@ test('Every current daily and practice reference can actually earn 10,000 points
     const edges = links(sent, lexicon, SCORING_VERSION, threshold);
     const winning = boardPath(sent, edges);
     if (!winning.length) continue;
-    assert.equal(sent.length, reference.route.length);
     assert.ok(sent.length - 2 <= limit);
     points = referencePuzzlePoints(winning.length - 2, sent.length - 2, averagePathStrength(winning, edges), reference);
     break;

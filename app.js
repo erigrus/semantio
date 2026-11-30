@@ -1,5 +1,5 @@
-import {loadLexicon, MODEL_VERSION, usesDictionary, SCORING_VERSION, LEGACY_SCORING_VERSION, LINK_THRESHOLD, HARD_LINK_THRESHOLD, PREVIOUS_HARD_LINK_THRESHOLD, HARD_ATTEMPT_LIMIT, MAX_PUZZLE_POINTS, POINTS_PER_WORD, POINTS_PER_INTERMEDIATE, POINTS_PER_ATTEMPT, MAX_SIMILARITY_BONUS, puzzlePoints, puzzleEfficiency, puzzleReference, referencePuzzlePoints, averagePathStrength, formatPuzzlePoints, formatScore, normalize, links, boardPath, dateKey, PAIRS} from './engine.js?v=16';
-import {dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from './daily-puzzles.js?v=6';
+import {loadLexicon, MODEL_VERSION, usesDictionary, SCORING_VERSION, SUPPLEMENT_VERSION, LEGACY_SCORING_VERSION, LINK_THRESHOLD, HARD_LINK_THRESHOLD, PREVIOUS_HARD_LINK_THRESHOLD, HARD_ATTEMPT_LIMIT, MAX_PUZZLE_POINTS, POINTS_PER_WORD, POINTS_PER_INTERMEDIATE, POINTS_PER_ATTEMPT, MAX_SIMILARITY_BONUS, puzzlePoints, puzzleEfficiency, puzzleReference, referencePuzzlePoints, averagePathStrength, formatPuzzlePoints, formatScore, normalize, links, boardPath, dateKey, PAIRS} from './engine.js?v=17';
+import {dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from './daily-puzzles.js?v=7';
 import {WordGraph} from './word-graph.js?v=4';
 import {STORAGE_PREFIX,migrateStorage,readStorage,writeStorage} from './storage.js?v=5';
 const $=id=>document.getElementById(id);
@@ -33,8 +33,9 @@ function start(nextMode,newGame=false){
  const previous=read(roundKey(),null);
  const restoring = !newGame && validState(previous,mode==='daily'?pair:null);
  state = restoring ? previous : fresh(pair);
- const keepRules = restoring && (state.finished && state.recorded || usesReferencePoints());
- // Keep the matching version for recorded results and rounds with a reference.
+ const keepRules = restoring && (state.finished && state.recorded
+  || usesReferencePoints() && state.rulesVersion !== SUPPLEMENT_VERSION);
+ // Open v5 rounds receive the definition evidence. Recorded rounds keep their rules.
  state.rulesVersion = keepRules
   ? (state.rulesVersion ?? LEGACY_SCORING_VERSION)
   : SCORING_VERSION;
@@ -50,8 +51,10 @@ function start(nextMode,newGame=false){
    ? PREVIOUS_HARD_LINK_THRESHOLD
    : HARD_LINK_THRESHOLD;
  }
+ // Rating 2 keeps its published reference when the current matching adds edges.
+ const referenceVersion = state.rulesVersion === SCORING_VERSION ? SUPPLEMENT_VERSION : state.rulesVersion;
  scoreReference = usesReferencePoints()
-  ? puzzleReference(solutionRoute(), lexicon, state.rulesVersion, currentThreshold())
+  ? puzzleReference(solutionRoute(), lexicon, referenceVersion, currentThreshold())
   : null;
  if (usesReferencePoints() && !scoreReference) throw new Error('Ungültiger Referenzweg');
  wordGraph.reset();
@@ -170,8 +173,9 @@ async function share() {
  const route = winning.map(i => title(state.words[i])).join(' → ');
  const {points, summary} = solutionResult();
  const difficulty = hardMode ? `Hardmode (${Math.round(currentThreshold()*100)} %)` : 'Normalmodus';
+ const matchingVersion = state.rulesVersion.match(/-v(\d+)$/)?.[1];
  const text = [
-  `Semantio · ${mode === 'daily' ? activeDate : 'Übung'} · ${difficulty} · Wertung ${state.pointsVersion ?? 1}`,
+  `Semantio · ${mode === 'daily' ? activeDate : 'Übung'} · ${difficulty} · Wertung ${state.pointsVersion ?? 1}${matchingVersion ? ` · Matching ${matchingVersion}` : ''}`,
   `🔵 ${title(state.words[0])} ↔ ${title(state.words[1])} 🔴`,
   `${formatPuzzlePoints(points)}/${formatPuzzlePoints(MAX_PUZZLE_POINTS)} Punkte · ${summary} · ${state.hints ? 'mit Hinweis' : 'ohne Hinweis'}`,
   ...(preferences.sharePath && state.won ? [route] : []),

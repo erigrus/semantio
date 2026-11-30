@@ -1,5 +1,5 @@
 import {readFile} from 'node:fs/promises';
-import {loadLexicon, SCORING_VERSION, DICTIONARY_VERSION, LINK_THRESHOLD} from '../engine.js';
+import {loadLexicon, SCORING_VERSION, SUPPLEMENT_VERSION, DICTIONARY_VERSION, LINK_THRESHOLD} from '../engine.js';
 
 const lexicon = await loadLexicon(undefined, async path => {
   const bytes = await readFile(new URL('../'+path.split('?')[0], import.meta.url));
@@ -18,7 +18,7 @@ function ranks(values) {
   }
   return result;
 }
-for (const version of [DICTIONARY_VERSION,SCORING_VERSION]) {
+for (const version of [DICTIONARY_VERSION,SUPPLEMENT_VERSION,SCORING_VERSION]) {
   const data = rows.map(([a,b,rating])=>[lexicon.score(a,b,version),Number(rating)]).filter(([score])=>score!==null);
   const [x,y] = [0,1].map(k=>ranks(data.map(row=>row[k])));
   const mid=(data.length-1)/2;
@@ -31,6 +31,11 @@ for (const version of [DICTIONARY_VERSION,SCORING_VERSION]) {
   const train=data.filter((_,i)=>i%2===0), test=data.filter((_,i)=>i%2===1);
   const candidates=Array.from({length:41},(_,i)=>(30+i)/100);
   const best=candidates.reduce((a,b)=>balanced(train,a)>=balanced(train,b)?a:b);
+  const linksAt = threshold => ({
+    expected: data.filter(([score,rating])=>score>=threshold&&rating>=5).length,
+    unexpected: data.filter(([score,rating])=>score>=threshold&&rating<5).length,
+  });
   console.log({version,covered:data.length,total:rows.length,spearman:cross/Math.sqrt(variance(x)*variance(y)),
+    at30Percent:linksAt(.30),atNormalThreshold:linksAt(LINK_THRESHOLD),
     heldOutBalancedAccuracy:balanced(test,LINK_THRESHOLD),fittedThreshold:best,heldOutAtFitted:balanced(test,best)});
 }

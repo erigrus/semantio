@@ -40,3 +40,11 @@ Der externe Vergleich mit menschlichen Bewertungen lässt sich mit dem deutschen
 ```sh
 node scripts/evaluate-relatedness.mjs evaluation/ws-353/wordsim353-german.txt
 ```
+
+## Ergänzung vom 30.11.2026
+
+`de-relations-v6` nutzt bis zu zwei belegte Definitionen pro Wort. Markante Begriffe aus einer Definition liefern ein zusätzliches Signal, wenn auch die Vektoren die Verbindung stützen. Definitionen mit mehreren gemeinsamen Begriffen können ebenfalls eine Kante begründen. Gemeinsame Fachgebiete erleichtern die Erkennung schwächerer Kontextbezüge. Die Programmregeln gelten für alle erfassten Wörter.
+
+Die Schwellen bleiben bei 50 % im Normalmodus und 60 % im Hardmode. Bereits gültige Verbindungen behalten ihre Stärke. Fertige Runden behalten ihre Matching-Version. Die bereits veröffentlichten Referenzwerte für 10.000 Punkte bleiben für Wertung 2 erhalten.
+
+Im deutschen WordSim-353-Vergleich mit 337 abgedeckten Paaren steigt die Zahl der Verbindungen mit einer menschlichen Bewertung ab 5/10 von 112 auf 119. Unterhalb dieser Bewertung bleibt es bei 14 Kanten. Eine pauschale Schwelle von 30 % im früheren Matching ergibt 46 solcher Kanten.

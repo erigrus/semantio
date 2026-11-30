@@ -1,11 +1,13 @@
 import {SUPPLEMENT} from './data/fasttext/supplement-v5.js';
-import {chooseEvidence, contextualEvidence, lexicalEvidence, pairKey} from './semantic-matching.js?v=1';
+import {chooseEvidence, contextualEvidence, lexicalEvidence, pairKey, DefinitionEvidence} from './semantic-matching.js?v=2';
 
 export const normalize = word => word.trim().toLocaleLowerCase('de-DE').normalize('NFC');
 export const MODEL_VERSION = 'fasttext-de-abtt3-v1';
-export const SCORING_VERSION = 'de-relations-v5';
+export const SCORING_VERSION = 'de-relations-v6';
+export const SUPPLEMENT_VERSION = 'de-relations-v5';
 export const DICTIONARY_VERSION = 'de-relations-v4';
-export const usesDictionary = version => version === SCORING_VERSION || version === DICTIONARY_VERSION;
+const usesSupplement = version => version === SCORING_VERSION || version === SUPPLEMENT_VERSION;
+export const usesDictionary = version => usesSupplement(version) || version === DICTIONARY_VERSION;
 export const PREVIOUS_SCORING_VERSION = 'de-relations-v3';
 export const LEGACY_SCORING_VERSION = 'de-relations-v2';
 // Match the displayed percentages, which round to one decimal place.
@@ -114,6 +116,7 @@ export class Lexicon {
       }
     }
     this.semantics = lexicalEvidence(language.wiktionary);
+    this.definitions = new DefinitionEvidence(language.definitions, this);
     this.cutoffs=language.calibration?.cutoffs||new Array(manifest.count).fill(.30);
     if(this.cutoffs.length!==manifest.count||this.cutoffs.some(x=>!Number.isFinite(x)||x<.219||x>.301))throw new Error('Ungültige Kontextkalibrierung');
   }
@@ -122,7 +125,7 @@ export class Lexicon {
     const token = normalize(word);
     return this.resolve(token)!==undefined || this.direct.has(token)
       || (usesDictionary(version) && this.semantics.compounds.has(token))
-      || (version === SCORING_VERSION && this.extra.has(this.canonical(token)));
+      || (usesSupplement(version) && this.extra.has(this.canonical(token,version)));
   }
   canonical(word, version=SCORING_VERSION) {
     const token = normalize(word);
@@ -140,12 +143,12 @@ export class Lexicon {
     return [base, ...variants.filter(id => id!==base && !this.independentForms.has(this.words[id]))];
   }
   currentRelation(a,b,version) {
-    const nameA=this.canonical(a),nameB=this.canonical(b);
+    const nameA=this.canonical(a,version),nameB=this.canonical(b,version);
     if (!this.has(a,version) || !this.has(b,version)) return {score:null,cosine:null,reason:'unknown',label:labels.unknown};
     const pair=pairKey(nameA,nameB);
     const key=version+pair;
     if (nameA!==nameB && this.cache.has(key)) return this.cache.get(key);
-    const current = version === SCORING_VERSION;
+    const current = usesSupplement(version);
     const i=this.resolve(nameA) ?? (current ? this.extra.get(nameA) : undefined);
     const j=this.resolve(nameB) ?? (current ? this.extra.get(nameB) : undefined);
     const cosine=i===undefined||j===undefined ? null : this.cosineIds(i,j);
@@ -185,8 +188,12 @@ export class Lexicon {
       ? {score:.72,reason:'family',label:labels.family} : null;
     const synonym=cosine>=.22 && shared(this.synonyms,nameA,nameB)
       ? {score:.88,reason:'synonym',label:labels.synonym} : null;
-    const evidence=chooseEvidence({score,reason,label:reason==='context' && gloss ? 'Kontext und Definition' : labels[reason]},
+    let evidence=chooseEvidence({score,reason,label:reason==='context' && gloss ? 'Kontext und Definition' : labels[reason]},
       supported,family,synonym,this.semantics.edges.get(pair),this.direct.get(nameA)?.get(nameB));
+    if (version === SCORING_VERSION) {
+      const definition = this.definitions.relation(nameA,nameB,i,j,cosine,evidence.score,LINK_THRESHOLD);
+      if (definition) evidence = definition;
+    }
     const result=current && cosine===null && evidence.score===0
       ? {score:null,reason:'unavailable',label:'Keine Bewertung verfügbar',cosine,contextCosine:null}
       : {...evidence,cosine,contextCosine:strongest};
@@ -270,12 +277,12 @@ async function verified(bytes,hash){
 // The public vector model and the separately licensed linguistic resources
 // must all load successfully. There is no silent fallback to old scoring.
 export async function loadLexicon(onProgress=()=>{},fetcher=fetch){
-  const responses=await Promise.all([fetcher('./data/fasttext/manifest.json',{cache:'no-cache'}),fetcher('./data/relationships/manifest-v4.json',{cache:'no-cache'})]);
+  const responses=await Promise.all([fetcher('./data/fasttext/manifest.json',{cache:'no-cache'}),fetcher('./data/relationships/manifest-v6.json',{cache:'no-cache'})]);
   if(responses.some(r=>!r.ok))throw new Error('Wortmodell nicht erreichbar');
   const [manifest,rules]=await Promise.all(responses.map(r=>r.json()));
   if(manifest.version!==MODEL_VERSION||manifest.dimensions!==300||!Number.isSafeInteger(manifest.count)||manifest.count<1||manifest.count>200000||!Array.isArray(manifest.shards)||manifest.shards.length>100||manifest.shards.some(s=>!/^vectors-\d{2}\.i8$/.test(s.file)||!Number.isSafeInteger(s.rows)||s.rows<1)||manifest.shards.reduce((n,s)=>n+s.rows,0)!==manifest.count)throw new Error('Unbekannte Modellversion');
-  const names=['forms.json','families.json','synonyms.json','calibration.json','direct.json','wiktionary.json'];
-  if(rules.version!==DICTIONARY_VERSION||rules.modelVersion!==MODEL_VERSION||rules.count!==manifest.count||!Array.isArray(rules.files)||rules.files.length!==names.length||new Set(rules.files.map(f=>f.file)).size!==names.length||rules.files.some(f=>!names.includes(f.file)||!Number.isSafeInteger(f.bytes)||f.bytes<1||f.bytes>10000000))throw new Error('Ungültige Sprachdaten');
+  const names=['forms.json','families.json','synonyms.json','calibration.json','direct.json','wiktionary.json','definitions.json'];
+  if(rules.version!==SCORING_VERSION||rules.modelVersion!==MODEL_VERSION||rules.count!==manifest.count||!Array.isArray(rules.files)||rules.files.length!==names.length||new Set(rules.files.map(f=>f.file)).size!==names.length||rules.files.some(f=>!names.includes(f.file)||!Number.isSafeInteger(f.bytes)||f.bytes<1||f.bytes>10000000))throw new Error('Ungültige Sprachdaten');
   await verified(new TextEncoder().encode(JSON.stringify(manifest.words)),rules.vocabularySha256);
   const vectors=new Int8Array((manifest.count+SUPPLEMENT.count)*300),language={};let loaded=0,next=0,cursor=0;
   const total=vectors.byteLength+SUPPLEMENT.metadata.bytes+rules.files.reduce((sum,f)=>sum+f.bytes,0);
