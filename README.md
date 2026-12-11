@@ -49,7 +49,7 @@ Das lokale Kalenderdatum bestimmt den Eintrag. Kein Wortpaar kommt in den ersten
 
 Wertung 3 verrechnet Zwischenwörter, Versuche und Verbindungsstärke zu einer Punktzahl. Der veröffentlichte Referenzweg ist 10.000 Punkte wert. Ein gespartes Zwischenwort bringt 120 Punkte und ein gesparter Versuch 60 Punkte. Die Verbindungsstärke macht bis zu 59 Punkte Unterschied aus. Bessere Ergebnisse können über 10.000 liegen. Gleiche Punkte bedeuten Gleichstand. Ungelöste Runden erhalten 0 Punkte.
 
-Beim Öffnen werden gespeicherte Tagesrätsel ab dem 29.11.2026 und Übungsrunden mit Wertung 2 nach der neuen Punkteskala gewertet. Neue Übungsrunden nutzen ebenfalls Wertung 3. Geteilte Ergebnisse zeigen die Punktzahl und die Zahl der Zwischenwörter im kürzesten Weg. Die Versionsangaben zur Punkteformel und zum Wortabgleich zeigen, nach welchen Regeln eine Runde gespielt wurde.
+Beim Öffnen werden gespeicherte Tagesrätsel ab dem 29.11.2026 und Übungsrunden mit Wertung 2 nach der neuen Punkteskala gewertet. Neue Übungsrunden nutzen ebenfalls Wertung 3. Geteilte Ergebnisse zeigen die Punktzahl, die Zahl der Zwischenwörter im kürzesten Weg und die Anzahl der Versuche. Die Versionsangaben zur Punkteformel und zum Wortabgleich zeigen, nach welchen Regeln eine Runde gespielt wurde.
 
 ## Spielstände und Umbenennung
 
