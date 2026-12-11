@@ -105,12 +105,14 @@ function solutionResult() {
  const attempts = state.words.length - 2;
  if (!state.won) return {points:0, summary:`Rätsel ungelöst · ${attempts} Versuche`};
  const intermediateWords = winning.length - 2;
+ const intermediateWordsLabel = `${intermediateWords} ${intermediateWords === 1 ? 'Zwischenwort' : 'Zwischenwörter'}`;
  const strength = averagePathStrength(winning, edges);
  return {
   points: scoreReference
    ? referencePuzzlePoints(intermediateWords, attempts, strength, scoreReference)
    : puzzlePoints(intermediateWords, attempts, strength),
-  summary: `${intermediateWords} ${intermediateWords === 1 ? 'Zwischenwort' : 'Zwischenwörter'} im kürzesten Weg · ${attempts} ${attempts === 1 ? 'Versuch' : 'Versuche'} · Ø ${formatScore(strength)} Verbindungsstärke`,
+  intermediateWordsLabel,
+  summary: `${intermediateWordsLabel} im kürzesten Weg · ${attempts} ${attempts === 1 ? 'Versuch' : 'Versuche'} · Ø ${formatScore(strength)} Verbindungsstärke`,
  };
 }
 
@@ -165,13 +167,13 @@ function showResult() {
 
 async function share() {
  const route = winning.map(i => title(state.words[i])).join(' → ');
- const {points} = solutionResult();
+ const {points, intermediateWordsLabel} = solutionResult();
  const difficulty = hardMode ? `Hardmode (${Math.round(currentThreshold()*100)} %)` : 'Normalmodus';
  const matchingVersion = state.rulesVersion.match(/-v(\d+)$/)?.[1];
  const text = [
-  `Semantio · ${mode === 'daily' ? activeDate : 'Übung'} · ${difficulty} · Wertung ${state.pointsVersion ?? 1}${matchingVersion ? ` · Matching ${matchingVersion}` : ''}`,
+  `Semantio · ${mode === 'daily' ? activeDate : 'Übung'} · ${difficulty} · Punkteformel v${state.pointsVersion ?? 1}${matchingVersion ? ` · Wortabgleich v${matchingVersion}` : ''}`,
   `🔵 ${title(state.words[0])} ↔ ${title(state.words[1])} 🔴`,
-  `${formatPuzzlePoints(points)} Punkte · ${state.won ? '' : 'Rätsel ungelöst · '}${state.hints ? 'mit Hinweis' : 'ohne Hinweis'}`,
+  `${formatPuzzlePoints(points)} Punkte · ${intermediateWordsLabel ?? 'Rätsel ungelöst'} · ${state.hints ? 'mit Hinweis' : 'ohne Hinweis'}`,
   ...(preferences.sharePath && state.won ? [route] : []),
   new URL('./', location.href).href,
  ].join('\n');
