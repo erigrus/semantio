@@ -17,32 +17,32 @@ export const HARD_LINK_THRESHOLD = .5995;
 export const HARD_ATTEMPT_LIMIT = 12;
 const MIN_BASE_COSINE = .21;
 const MIN_CONTEXT_COSINE = .25;
-export const MAX_PUZZLE_POINTS = 10_000;
+export const REFERENCE_PUZZLE_POINTS = 10_000;
 export const POINTS_PER_WORD = 100;
 export const POINTS_PER_INTERMEDIATE = 120;
 export const POINTS_PER_ATTEMPT = 60;
 export const MAX_SIMILARITY_BONUS = POINTS_PER_ATTEMPT - 1;
 
 export function puzzlePoints(intermediateWords, attempts, averageStrength) {
-  const efficiencyPoints = MAX_PUZZLE_POINTS - (intermediateWords + attempts) * POINTS_PER_WORD;
+  const efficiencyPoints = REFERENCE_PUZZLE_POINTS - (intermediateWords + attempts) * POINTS_PER_WORD;
   const bonus = Math.round(averageStrength * (POINTS_PER_WORD - 1));
-  return Math.min(MAX_PUZZLE_POINTS, efficiencyPoints + bonus);
+  return Math.min(REFERENCE_PUZZLE_POINTS, efficiencyPoints + bonus);
 }
 
-export function puzzleEfficiency(intermediateWords, attempts) {
+function puzzleEfficiency(intermediateWords, attempts) {
   return intermediateWords * POINTS_PER_INTERMEDIATE + attempts * POINTS_PER_ATTEMPT;
+}
+
+function strengthBonus(strength) {
+  const displayedStrength = Math.round(strength * 1000);
+  return Math.round(displayedStrength * MAX_SIMILARITY_BONUS / 1000);
 }
 
 export function referencePuzzlePoints(intermediateWords, attempts, averageStrength, reference) {
   const cost = puzzleEfficiency(intermediateWords, attempts);
   const referenceCost = puzzleEfficiency(reference.intermediateWords, reference.intermediateWords);
-  if (cost < referenceCost) return MAX_PUZZLE_POINTS;
-
-  // Compare strength at the same precision shown to players.
-  const strength = Math.round(averageStrength * 1000);
-  const target = cost === referenceCost ? Math.round(reference.strength * 1000) : 1000;
-  const strengthPenalty = Math.ceil(MAX_SIMILARITY_BONUS * Math.max(0, target - strength) / target);
-  return MAX_PUZZLE_POINTS - (cost - referenceCost) - strengthPenalty;
+  return REFERENCE_PUZZLE_POINTS + referenceCost - cost
+    + strengthBonus(averageStrength) - strengthBonus(reference.strength);
 }
 
 const percent = new Intl.NumberFormat('de-DE', {minimumFractionDigits: 1, maximumFractionDigits: 1});

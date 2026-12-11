@@ -47,9 +47,9 @@ Das lokale Kalenderdatum bestimmt den Eintrag. Kein Wortpaar kommt in den ersten
 
 ### Punktewertung
 
-Ab dem Tagesrätsel vom 29.11.2026 gilt Wertung 2, auch für ab diesem Datum gestartete Übungsrunden. Der geprüfte Referenzweg ist 10.000 Punkte wert. Die Effizienzkosten betragen 120 je Zwischenwort im kürzesten Lösungsweg und 60 je akzeptierter Eingabe. Der Abstand zu den Effizienzkosten des Referenzwegs bestimmt die Punktestufe. Die durchschnittliche Verbindungsstärke macht innerhalb der Stufe bis zu 59 Punkte aus. Bei gleicher Punktzahl entscheiden zuerst die Effizienzkosten, dann die Verbindungsstärke. Ungelöste Runden erhalten 0 Punkte.
+Wertung 3 verrechnet Zwischenwörter, Versuche und Verbindungsstärke zu einer Punktzahl. Der veröffentlichte Referenzweg ist 10.000 Punkte wert. Ein gespartes Zwischenwort bringt 120 Punkte und ein gesparter Versuch 60 Punkte. Die Verbindungsstärke macht bis zu 59 Punkte Unterschied aus. Bessere Ergebnisse können über 10.000 liegen. Gleiche Punkte bedeuten Gleichstand. Ungelöste Runden erhalten 0 Punkte.
 
-Geteilte Ergebnisse zeigen Modus, Wertungsversion und Hinweisstatus. Für frühere Tagesrätsel und bereits gespeicherte Übungsrunden gilt weiterhin deren ursprüngliche Wertung.
+Beim Öffnen werden gespeicherte Tagesrätsel ab dem 29.11.2026 und Übungsrunden mit Wertung 2 nach der neuen Punkteskala gewertet. Neue Übungsrunden nutzen ebenfalls Wertung 3. Geteilte Ergebnisse zeigen eine Punktzahl zusammen mit Modus, Wertungsversion, Matching-Version und Hinweisstatus.
 
 ## Spielstände und Umbenennung
 

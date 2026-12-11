@@ -143,34 +143,34 @@ test('Legacy scores remain reproducible', () => {
  assert.equal(puzzlePoints(4, 11, .656), 8_565);
 });
 
-test('The reference score weights the shown Frost–Burg results fairly', () => {
- const reference = puzzleReference(dailyRoute('2026-11-28'), lexicon, SCORING_VERSION, LINK_THRESHOLD);
- assert.equal(reference.intermediateWords, 2);
- assert.equal(referencePuzzlePoints(3, 8, .543, reference), 9_493);
- assert.equal(referencePuzzlePoints(5, 6, .660, reference), 9_379);
- assert.equal(referencePuzzlePoints(4, 11, .656, reference), 9_199);
- assert.equal(formatPuzzlePoints(9_493), '9.493');
+test('The reported Englisch–Fuß results can be compared on the same scale', () => {
+ const reference = puzzleReference(dailyRoute('2026-12-10'), lexicon, SUPPLEMENT_VERSION, LINK_THRESHOLD);
+ assert.equal(reference.intermediateWords, 3);
+ assert.equal(referencePuzzlePoints(3, 9, .679, reference), 9_641);
+ assert.equal(referencePuzzlePoints(4, 14, .623, reference), 9_218);
+ assert.equal(formatPuzzlePoints(9_641), '9.641');
 });
 
 test('Strength breaks efficiency ties and cannot reverse the ranking across tiers', () => {
  const reference = {intermediateWords: 3, strength: .627};
  assert.equal(referencePuzzlePoints(3, 3, .627, reference), 10_000);
  assert.equal(referencePuzzlePoints(2, 5, .627, reference), 10_000);
- assert.equal(referencePuzzlePoints(3, 3, .626, reference), 9_999);
- assert.equal(referencePuzzlePoints(2, 2, .5, reference), 10_000);
+ assert.ok(referencePuzzlePoints(3, 3, .8, reference) > 10_000);
+ assert.ok(referencePuzzlePoints(3, 3, .55, reference) < 10_000);
+ assert.ok(referencePuzzlePoints(2, 2, .5, reference) > referencePuzzlePoints(2, 3, .8, reference));
  assert.equal(referencePuzzlePoints(4, 6, .6, reference), referencePuzzlePoints(3, 8, .6, reference));
  assert.ok(referencePuzzlePoints(4, 6, .8, reference) > referencePuzzlePoints(3, 8, .6, reference));
  for (let attempts = 1; attempts <= 48; attempts++) {
   for (let intermediateWords = 1; intermediateWords <= attempts; intermediateWords++) {
    const points = referencePuzzlePoints(intermediateWords, attempts, LINK_THRESHOLD, reference);
-   assert.ok(points > 0 && points <= 10_000);
-   if (attempts < 48) assert.ok(points >= referencePuzzlePoints(intermediateWords, attempts + 1, 1, reference));
-   if (intermediateWords < attempts) assert.ok(points >= referencePuzzlePoints(intermediateWords + 1, attempts, 1, reference));
+   assert.ok(points > 0 && Number.isInteger(points));
+   if (attempts < 48) assert.ok(points > referencePuzzlePoints(intermediateWords, attempts + 1, 1, reference));
+   if (intermediateWords < attempts) assert.ok(points > referencePuzzlePoints(intermediateWords + 1, attempts, 1, reference));
   }
  }
 });
 
-test('Every published daily and practice reference can still earn 10,000 points in both modes', () => {
+test('Every published daily and practice reference earns at least 10,000 points in both modes', () => {
  for (const hard of [false, true]) {
   const threshold = hard ? HARD_LINK_THRESHOLD : LINK_THRESHOLD;
   const limit = hard ? HARD_ATTEMPT_LIMIT : 48;
@@ -180,6 +180,9 @@ test('Every published daily and practice reference can still earn 10,000 points 
   for (const route of [...daily, ...practice]) {
    const reference = puzzleReference(route, lexicon, SUPPLEMENT_VERSION, threshold);
    assert.ok(reference, route.join(' → '));
+   assert.equal(referencePuzzlePoints(
+    reference.intermediateWords, reference.intermediateWords, reference.strength, reference,
+   ), 10_000);
    const sent = [reference.route[0], reference.route.at(-1)];
    let points;
    for (const word of reference.route.slice(1, -1)) {
@@ -191,7 +194,7 @@ test('Every published daily and practice reference can still earn 10,000 points 
     points = referencePuzzlePoints(winning.length - 2, sent.length - 2, averagePathStrength(winning, edges), reference);
     break;
    }
-   assert.equal(points, 10_000, route.join(' → '));
+   assert.ok(points >= 10_000, route.join(' → '));
   }
  }
 });

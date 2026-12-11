@@ -1,10 +1,10 @@
-import {loadLexicon, MODEL_VERSION, usesDictionary, SCORING_VERSION, SUPPLEMENT_VERSION, LEGACY_SCORING_VERSION, LINK_THRESHOLD, HARD_LINK_THRESHOLD, PREVIOUS_HARD_LINK_THRESHOLD, HARD_ATTEMPT_LIMIT, MAX_PUZZLE_POINTS, POINTS_PER_WORD, POINTS_PER_INTERMEDIATE, POINTS_PER_ATTEMPT, MAX_SIMILARITY_BONUS, puzzlePoints, puzzleEfficiency, puzzleReference, referencePuzzlePoints, averagePathStrength, formatPuzzlePoints, formatScore, normalize, links, boardPath, dateKey, PAIRS} from './engine.js?v=17';
-import {dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from './daily-puzzles.js?v=7';
+import {loadLexicon, MODEL_VERSION, usesDictionary, SCORING_VERSION, SUPPLEMENT_VERSION, LEGACY_SCORING_VERSION, LINK_THRESHOLD, HARD_LINK_THRESHOLD, PREVIOUS_HARD_LINK_THRESHOLD, HARD_ATTEMPT_LIMIT, REFERENCE_PUZZLE_POINTS, POINTS_PER_WORD, POINTS_PER_INTERMEDIATE, POINTS_PER_ATTEMPT, MAX_SIMILARITY_BONUS, puzzlePoints, puzzleReference, referencePuzzlePoints, averagePathStrength, formatPuzzlePoints, formatScore, normalize, links, boardPath, dateKey, PAIRS} from './engine.js?v=18';
+import {dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from './daily-puzzles.js?v=8';
 import {WordGraph} from './word-graph.js?v=4';
 import {STORAGE_PREFIX,migrateStorage,readStorage,writeStorage} from './storage.js?v=5';
 const $=id=>document.getElementById(id);
 const REFERENCE_POINTS_START = '2026-11-29';
-const REFERENCE_POINTS_VERSION = 2;
+const REFERENCE_POINTS_VERSION = 3;
 let lexicon, state, mode='daily', selected=null, edges=[], winning=[], saveAvailable=true;
 let scoreReference = null;
 migrateStorage();
@@ -33,28 +33,24 @@ function start(nextMode,newGame=false){
  const previous=read(roundKey(),null);
  const restoring = !newGame && validState(previous,mode==='daily'?pair:null);
  state = restoring ? previous : fresh(pair);
+ const hadReference = state.pointsVersion >= 2;
  const keepRules = restoring && (state.finished && state.recorded
-  || usesReferencePoints() && state.rulesVersion !== SUPPLEMENT_VERSION);
+  || hadReference && state.rulesVersion !== SUPPLEMENT_VERSION);
  // Open v5 rounds receive the definition evidence. Recorded rounds keep their rules.
  state.rulesVersion = keepRules
   ? (state.rulesVersion ?? LEGACY_SCORING_VERSION)
   : SCORING_VERSION;
- if (mode === 'daily') {
-  const useReference = activeDate >= REFERENCE_POINTS_START && (!state.finished || usesReferencePoints());
-  state.pointsVersion = useReference ? REFERENCE_POINTS_VERSION : 1;
- } else if (!restoring) {
-  state.pointsVersion = today >= REFERENCE_POINTS_START ? REFERENCE_POINTS_VERSION : 1;
- }
+ const useReference = mode === 'daily' ? activeDate >= REFERENCE_POINTS_START : hadReference || !restoring;
+ state.pointsVersion = useReference ? REFERENCE_POINTS_VERSION : 1;
  if (hardMode) {
   // Rounds with guesses keep the threshold they started with.
   state.hardThreshold = state.words.length > 2 && state.hardThreshold !== HARD_LINK_THRESHOLD
    ? PREVIOUS_HARD_LINK_THRESHOLD
    : HARD_LINK_THRESHOLD;
  }
- // Rating 2 keeps its published reference when the current matching adds edges.
- const referenceVersion = state.rulesVersion === SCORING_VERSION ? SUPPLEMENT_VERSION : state.rulesVersion;
+ // Use one published reference even for rounds solved with older matching.
  scoreReference = usesReferencePoints()
-  ? puzzleReference(solutionRoute(), lexicon, referenceVersion, currentThreshold())
+  ? puzzleReference(solutionRoute(SUPPLEMENT_VERSION), lexicon, SUPPLEMENT_VERSION, currentThreshold())
   : null;
  if (usesReferencePoints() && !scoreReference) throw new Error('Ungültiger Referenzweg');
  wordGraph.reset();
@@ -110,17 +106,15 @@ function solutionResult() {
  if (!state.won) return {points:0, summary:`Rätsel ungelöst · ${attempts} Versuche`};
  const intermediateWords = winning.length - 2;
  const strength = averagePathStrength(winning, edges);
- const efficiency = scoreReference ? ` · Effizienzkosten ${puzzleEfficiency(intermediateWords, attempts)}` : '';
  return {
   points: scoreReference
    ? referencePuzzlePoints(intermediateWords, attempts, strength, scoreReference)
    : puzzlePoints(intermediateWords, attempts, strength),
-  summary: `${intermediateWords} ${intermediateWords === 1 ? 'Zwischenwort' : 'Zwischenwörter'} im kürzesten Weg · ${attempts} ${attempts === 1 ? 'Versuch' : 'Versuche'} · Ø ${formatScore(strength)} Verbindungsstärke${efficiency}`,
+  summary: `${intermediateWords} ${intermediateWords === 1 ? 'Zwischenwort' : 'Zwischenwörter'} im kürzesten Weg · ${attempts} ${attempts === 1 ? 'Versuch' : 'Versuche'} · Ø ${formatScore(strength)} Verbindungsstärke`,
  };
 }
 
-function solutionRoute() {
- const version = state.rulesVersion;
+function solutionRoute(version = state.rulesVersion) {
  const hardRoute = hardMode && (usesDictionary(version) || currentThreshold() === HARD_LINK_THRESHOLD);
  const scheduledRoute = mode === 'daily' ? dailyRoute(activeDate, hardRoute, version) : null;
  if (scheduledRoute) return scheduledRoute;
@@ -138,7 +132,7 @@ function showResult() {
  const {points, summary} = solutionResult();
  const score = document.createElement('p');
  score.className = 'puzzle-points';
- score.textContent = `${formatPuzzlePoints(points)} von ${formatPuzzlePoints(MAX_PUZZLE_POINTS)} Punkten`;
+ score.textContent = `${formatPuzzlePoints(points)} Punkte`;
 
  if (state.won) {
   heading.textContent = 'Verbunden. Gut gedacht!';
@@ -171,13 +165,13 @@ function showResult() {
 
 async function share() {
  const route = winning.map(i => title(state.words[i])).join(' → ');
- const {points, summary} = solutionResult();
+ const {points} = solutionResult();
  const difficulty = hardMode ? `Hardmode (${Math.round(currentThreshold()*100)} %)` : 'Normalmodus';
  const matchingVersion = state.rulesVersion.match(/-v(\d+)$/)?.[1];
  const text = [
   `Semantio · ${mode === 'daily' ? activeDate : 'Übung'} · ${difficulty} · Wertung ${state.pointsVersion ?? 1}${matchingVersion ? ` · Matching ${matchingVersion}` : ''}`,
   `🔵 ${title(state.words[0])} ↔ ${title(state.words[1])} 🔴`,
-  `${formatPuzzlePoints(points)}/${formatPuzzlePoints(MAX_PUZZLE_POINTS)} Punkte · ${summary} · ${state.hints ? 'mit Hinweis' : 'ohne Hinweis'}`,
+  `${formatPuzzlePoints(points)} Punkte · ${state.won ? '' : 'Rätsel ungelöst · '}${state.hints ? 'mit Hinweis' : 'ohne Hinweis'}`,
   ...(preferences.sharePath && state.won ? [route] : []),
   new URL('./', location.href).href,
  ].join('\n');
@@ -189,7 +183,7 @@ $('word-form').addEventListener('submit',e=>{e.preventDefault();if(!lexicon||sta
  if(!lexicon.has(w)){feedback('Dieses Wort ist noch nicht verfügbar. Versuche ein anderes Wort oder seine Grundform.',true);return;}
  state.words.push(w);$('word').value='';selected=state.words.length-1;render();select(selected);
  const related=state.words.slice(0,-1).map(word=>({word,...lexicon.relation(w,word,state.rulesVersion)})).sort((a,b)=>(b.score ?? -1)-(a.score ?? -1)),best=related[0];
- feedback(state.won?`Rätsel gelöst. Du hast ${formatPuzzlePoints(solutionResult().points)} von ${formatPuzzlePoints(MAX_PUZZLE_POINTS)} Punkten erreicht.`:state.finished?'Keine Versuche mehr.':best?.score>=currentThreshold()?`Verbunden mit „${title(best.word)}“ · ${best.label}`:best?.score==null?'Keine Bewertung für diese Wortpaare verfügbar.':`Noch keine Verbindung. Nächste Nähe: „${title(best.word)}“ (${formatScore(best.score)}).`);
+ feedback(state.won?`Rätsel gelöst. Du hast ${formatPuzzlePoints(solutionResult().points)} Punkte erreicht.`:state.finished?'Keine Versuche mehr.':best?.score>=currentThreshold()?`Verbunden mit „${title(best.word)}“ · ${best.label}`:best?.score==null?'Keine Bewertung für diese Wortpaare verfügbar.':`Noch keine Verbindung. Nächste Nähe: „${title(best.word)}“ (${formatScore(best.score)}).`);
  if(!state.finished)$('word').focus();
 });
 function openModal(html){$('modal-content').innerHTML=html;if(!$('modal').open)$('modal').showModal();}
@@ -205,9 +199,9 @@ $('difficulty').onclick=()=>{
 };
 function pointsHelp() {
  if (!usesReferencePoints()) {
-  return `Von ${formatPuzzlePoints(MAX_PUZZLE_POINTS)} Punkten gehen für jedes Zwischenwort und jeden Versuch je ${POINTS_PER_WORD} Punkte ab. Die durchschnittliche Verbindungsstärke bringt bis zu ${POINTS_PER_WORD-1} Bonuspunkte.`;
+  return `Von ${formatPuzzlePoints(REFERENCE_PUZZLE_POINTS)} Punkten gehen für jedes Zwischenwort und jeden Versuch je ${POINTS_PER_WORD} Punkte ab. Die durchschnittliche Verbindungsstärke bringt bis zu ${POINTS_PER_WORD-1} Bonuspunkte.`;
  }
- return `Der Referenzweg ist ${formatPuzzlePoints(MAX_PUZZLE_POINTS)} Punkte wert. Für jedes Zwischenwort im kürzesten Weg zählen ${POINTS_PER_INTERMEDIATE} Effizienzkosten, für jeden Versuch zusätzlich ${POINTS_PER_ATTEMPT}. Bei niedrigeren Kosten bekommst du volle Punkte. Bei gleichen Kosten reicht die Stärke des Referenzwegs für volle Punkte. Die Verbindungsstärke macht innerhalb einer Stufe bis zu ${MAX_SIMILARITY_BONUS} Punkte aus. Bei gleicher Punktzahl zählen zuerst niedrigere Kosten und dann stärkere Verbindungen. Vergleicht Ergebnisse mit und ohne Hinweis jeweils getrennt.`;
+ return `Der Referenzweg ist ${formatPuzzlePoints(REFERENCE_PUZZLE_POINTS)} Punkte wert. Ein gespartes Zwischenwort bringt ${POINTS_PER_INTERMEDIATE} Punkte, ein gesparter Versuch ${POINTS_PER_ATTEMPT}. Die Verbindungsstärke kann innerhalb derselben Stufe bis zu ${MAX_SIMILARITY_BONUS} Punkte Unterschied machen. Wer die Referenz übertrifft, kann über ${formatPuzzlePoints(REFERENCE_PUZZLE_POINTS)} Punkte erreichen. Vergleicht die Punktzahl im selben Rätsel, Modus und Hinweisstatus. Gleiche Punkte bedeuten Gleichstand.`;
 }
 $('help').onclick=()=>openModal(`<h2>Wörter verbinden. Gedanken folgen.</h2><p>Dein Ziel: Verbinde das blaue und das rote Wort durch eine Kette verwandter Bedeutungen.</p><div class="example-chain"><b>Startwort</b> → verwandtes Wort → … → <b>Zielwort</b></div><ol><li>Gib ein deutsches Wort ein. Es wird mit allen Wörtern auf dem Brett verglichen.</li><li>Ab ${Math.round(currentThreshold()*100)} % Verbindungsstärke entsteht eine Verbindung. Die stärksten Kanten und ein zusammenhängendes Gerüst bleiben sichtbar. So geht ein gültiger Weg auch in einem dichten Netz nicht verloren.</li><li>Sobald ein Weg von Blau nach Rot führt, hast du gewonnen. ${pointsHelp()} Bei gleich kurzen Lösungswegen zählt der mit der höchsten durchschnittlichen Verbindungsstärke.</li></ol><p>Im normalen Modus hast du Platz für 50 Wörter. Im Tagesrätsel kannst du von Anfang an einen Hinweis holen. Im Hardmode hast du ${HARD_ATTEMPT_LIMIT} Versuche. In neuen Hardmode-Runden verbinden sich Wörter ab ${Math.round(HARD_LINK_THRESHOLD*100)} %. Du spielst ohne Hinweise. Nach einer Niederlage kannst du einen möglichen Lösungsweg ansehen.</p><p>Die Verbindungsstärke berücksichtigt die Grundformen, Kontextnähe und Wörterbuchbelege. Bei „Spielplatz“ und „spielen“ zeigt das Spiel den belegten Wortbestandteil an. Auch direkte Begriffsbeziehungen zählen, etwa „Armbanduhr ist eine Uhr“. Einzahl, Mehrzahl und erkannte Beugungen werden gemeinsam betrachtet; dieselbe Grundform zählt nur einmal. Bei jedem Wort siehst du den Grund für seine Beziehungen. Der Prozentwert ist ein Spielwert, keine Wahrscheinlichkeit. Auch Gegenteile können durch ihren gemeinsamen Kontext verbunden sein.</p><button class="primary" id="understood">Los geht’s ↗</button>`);
 $('modal').addEventListener('click',e=>{if(e.target.id==='understood'){$('modal').close();write('semantio:seenHelp',true);}});
