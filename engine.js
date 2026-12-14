@@ -1,12 +1,18 @@
+import {NUMBERBATCH} from './data/numberbatch/manifest.js?v=8';
+import {VOCABULARY} from './data/fasttext/vocabulary-v8.js';
 import {SUPPLEMENT} from './data/fasttext/supplement-v5.js';
-import {chooseEvidence, contextualEvidence, lexicalEvidence, pairKey, DefinitionEvidence} from './semantic-matching.js?v=2';
+import {chooseEvidence, contextualEvidence, lexicalEvidence, pairKey, DefinitionEvidence, Numberbatch} from './semantic-matching.js?v=4';
 
 export const normalize = word => word.trim().toLocaleLowerCase('de-DE').normalize('NFC');
 export const MODEL_VERSION = 'fasttext-de-abtt3-v1';
-export const SCORING_VERSION = 'de-relations-v6';
+export const SCORING_VERSION = 'de-relations-v8';
+export const NUMBERBATCH_VERSION = 'de-relations-v7';
+export const DEFINITION_VERSION = 'de-relations-v6';
 export const SUPPLEMENT_VERSION = 'de-relations-v5';
 export const DICTIONARY_VERSION = 'de-relations-v4';
-const usesSupplement = version => version === SCORING_VERSION || version === SUPPLEMENT_VERSION;
+const usesNumberbatch = version => version === SCORING_VERSION || version === NUMBERBATCH_VERSION;
+const usesDefinitions = version => usesNumberbatch(version) || version === DEFINITION_VERSION;
+const usesSupplement = version => usesDefinitions(version) || version === SUPPLEMENT_VERSION;
 export const usesDictionary = version => usesSupplement(version) || version === DICTIONARY_VERSION;
 export const PREVIOUS_SCORING_VERSION = 'de-relations-v3';
 export const LEGACY_SCORING_VERSION = 'de-relations-v2';
@@ -79,6 +85,8 @@ export class Lexicon {
         this.index.delete(this.words[id]);
       }
     }
+    this.expansionStart = manifest.expansionStart ?? manifest.count;
+    this.additionalForms = language.vocabulary?.aliases ?? {};
     this.components = new Map();
     for (const [a, b] of language.wiktionary?.relations?.compound ?? []) {
       const [part, whole] = a.length < b.length ? [a, b] : [b, a];
@@ -115,7 +123,9 @@ export class Lexicon {
         }
       }
     }
-    this.semantics = lexicalEvidence(language.wiktionary);
+    this.semantics = lexicalEvidence(language.wiktionary, language.vocabulary?.relations);
+    this.numberbatch = language.numberbatch;
+    this.synonymGroups = language.synonyms?.groups ?? [];
     this.definitions = new DefinitionEvidence(language.definitions, this);
     this.cutoffs=language.calibration?.cutoffs||new Array(manifest.count).fill(.30);
     if(this.cutoffs.length!==manifest.count||this.cutoffs.some(x=>!Number.isFinite(x)||x<.219||x>.301))throw new Error('Ungültige Kontextkalibrierung');
@@ -123,12 +133,20 @@ export class Lexicon {
   resolve(word){const key=normalize(word);return this.index.get(key)??this.aliases.get(key);}
   has(word, version=SCORING_VERSION) {
     const token = normalize(word);
-    return this.resolve(token)!==undefined || this.direct.has(token)
-      || (usesDictionary(version) && this.semantics.compounds.has(token))
-      || (usesSupplement(version) && this.extra.has(this.canonical(token,version)));
+    if (this.resolve(token)!==undefined || this.direct.has(token)
+        || (usesDictionary(version) && this.semantics.compounds.has(token))) return true;
+    if (!usesSupplement(version)) return false;
+    const concept = this.canonical(token,version);
+    const id = this.extra.get(concept);
+    if (id !== undefined) return id < this.expansionStart || version === SCORING_VERSION;
+    return version === SCORING_VERSION && Object.hasOwn(this.additionalForms, token)
+      && (this.resolve(concept) !== undefined || this.direct.has(concept));
   }
   canonical(word, version=SCORING_VERSION) {
-    const token = normalize(word);
+    let token = normalize(word);
+    if (version === SCORING_VERSION && Object.hasOwn(this.additionalForms, token)) {
+      token = this.additionalForms[token];
+    }
     if (usesDictionary(version)) {
       if (this.independentForms.has(token)) return token;
       const lemma = this.compoundPlurals.get(token);
@@ -141,6 +159,13 @@ export class Lexicon {
     if (this.independentForms.has(word)) return [base];
     const variants = this.prototypes[this.formById[base]] ?? [];
     return [base, ...variants.filter(id => id!==base && !this.independentForms.has(this.words[id]))];
+  }
+  *synonymsOf(word) {
+    for (const id of this.synonyms.get(word) ?? []) {
+      for (const synonym of this.synonymGroups[id]) {
+        if (synonym !== word) yield synonym;
+      }
+    }
   }
   currentRelation(a,b,version) {
     const nameA=this.canonical(a,version),nameB=this.canonical(b,version);
@@ -190,9 +215,13 @@ export class Lexicon {
       ? {score:.88,reason:'synonym',label:labels.synonym} : null;
     let evidence=chooseEvidence({score,reason,label:reason==='context' && gloss ? 'Kontext und Definition' : labels[reason]},
       supported,family,synonym,this.semantics.edges.get(pair),this.direct.get(nameA)?.get(nameB));
-    if (version === SCORING_VERSION) {
+    if (usesDefinitions(version)) {
       const definition = this.definitions.relation(nameA,nameB,i,j,cosine,evidence.score,LINK_THRESHOLD);
       if (definition) evidence = definition;
+    }
+    if (usesNumberbatch(version) && this.numberbatch && (evidence.reason === 'weak' || evidence.reason === 'context')) {
+      const graph = this.numberbatch.relation(nameA, nameB, cosine, this);
+      if (graph && graph.score > evidence.score) evidence = graph;
     }
     const result=current && cosine===null && evidence.score===0
       ? {score:null,reason:'unavailable',label:'Keine Bewertung verfügbar',cosine,contextCosine:null}
@@ -206,7 +235,16 @@ export class Lexicon {
     let dot=0;for(let k=0;k<300;k++)dot+=this.vectors[i*300+k]*this.vectors[j*300+k];
     return Math.max(-1,Math.min(1,dot/(this.norms[i]*this.norms[j])));
   }
-  cosine(a,b){const i=this.resolve(a)??this.extra.get(this.canonical(a)),j=this.resolve(b)??this.extra.get(this.canonical(b));return i===undefined||j===undefined?null:this.cosineIds(i,j);}
+  vectorId(word) {
+    const exact = this.resolve(word);
+    if (exact !== undefined) return exact;
+    const concept = this.canonical(word);
+    return this.resolve(concept) ?? this.extra.get(concept);
+  }
+  cosine(a,b) {
+    const i = this.vectorId(a), j = this.vectorId(b);
+    return i === undefined || j === undefined ? null : this.cosineIds(i,j);
+  }
   relation(a,b,version=SCORING_VERSION){
     if (usesDictionary(version)) return this.currentRelation(a,b,version);
     const legacy = version === LEGACY_SCORING_VERSION;
@@ -282,10 +320,11 @@ export async function loadLexicon(onProgress=()=>{},fetcher=fetch){
   const [manifest,rules]=await Promise.all(responses.map(r=>r.json()));
   if(manifest.version!==MODEL_VERSION||manifest.dimensions!==300||!Number.isSafeInteger(manifest.count)||manifest.count<1||manifest.count>200000||!Array.isArray(manifest.shards)||manifest.shards.length>100||manifest.shards.some(s=>!/^vectors-\d{2}\.i8$/.test(s.file)||!Number.isSafeInteger(s.rows)||s.rows<1)||manifest.shards.reduce((n,s)=>n+s.rows,0)!==manifest.count)throw new Error('Unbekannte Modellversion');
   const names=['forms.json','families.json','synonyms.json','calibration.json','direct.json','wiktionary.json','definitions.json'];
-  if(rules.version!==SCORING_VERSION||rules.modelVersion!==MODEL_VERSION||rules.count!==manifest.count||!Array.isArray(rules.files)||rules.files.length!==names.length||new Set(rules.files.map(f=>f.file)).size!==names.length||rules.files.some(f=>!names.includes(f.file)||!Number.isSafeInteger(f.bytes)||f.bytes<1||f.bytes>10000000))throw new Error('Ungültige Sprachdaten');
+  if(rules.version!==DEFINITION_VERSION||rules.modelVersion!==MODEL_VERSION||rules.count!==manifest.count||!Array.isArray(rules.files)||rules.files.length!==names.length||new Set(rules.files.map(f=>f.file)).size!==names.length||rules.files.some(f=>!names.includes(f.file)||!Number.isSafeInteger(f.bytes)||f.bytes<1||f.bytes>10000000))throw new Error('Ungültige Sprachdaten');
   await verified(new TextEncoder().encode(JSON.stringify(manifest.words)),rules.vocabularySha256);
-  const vectors=new Int8Array((manifest.count+SUPPLEMENT.count)*300),language={};let loaded=0,next=0,cursor=0;
-  const total=vectors.byteLength+SUPPLEMENT.metadata.bytes+rules.files.reduce((sum,f)=>sum+f.bytes,0);
+  const expansionStart = manifest.count + SUPPLEMENT.count;
+  const vectors=new Int8Array((expansionStart+VOCABULARY.count)*300),language={};let loaded=0,next=0,cursor=0;
+  const total=VOCABULARY.metadata.bytes+VOCABULARY.language.bytes+NUMBERBATCH.bytes+vectors.byteLength+SUPPLEMENT.metadata.bytes+rules.files.reduce((sum,f)=>sum+f.bytes,0);
   onProgress(0,total);const tasks=[];
   for(const shard of manifest.shards){const offset=cursor;cursor+=shard.rows*300;tasks.push(async()=>{
     const response=await fetcher('./data/fasttext/'+shard.file+'?sha='+shard.sha256);if(!response.ok)throw new Error('Wortvektoren konnten nicht geladen werden');
@@ -297,25 +336,52 @@ export async function loadLexicon(onProgress=()=>{},fetcher=fetch){
     const bytes=await response.arrayBuffer();if(bytes.byteLength!==file.bytes)throw new Error('Unvollständige Sprachdaten');
     await verified(bytes,file.sha256);language[file.file.replace('.json','')]=JSON.parse(new TextDecoder().decode(bytes));loaded+=bytes.byteLength;onProgress(loaded,total);
   });
-  let extra;
-  for (const [type, file] of Object.entries({metadata:SUPPLEMENT.metadata,vectors:SUPPLEMENT.vectors})) {
+  tasks.push(async () => {
+    const response = await fetcher('./data/numberbatch/de-19.08.i4?sha=' + NUMBERBATCH.sha256);
+    if (!response.ok) throw new Error('Numberbatch konnte nicht geladen werden');
+    const bytes = await response.arrayBuffer();
+    if (bytes.byteLength !== NUMBERBATCH.bytes) throw new Error('Unvollständige Numberbatch-Daten');
+    await verified(bytes, NUMBERBATCH.sha256);
+    language.numberbatch = new Numberbatch(bytes, NUMBERBATCH.count);
+    loaded += bytes.byteLength;
+    onProgress(loaded, total);
+  });
+  function enqueue(file, consume) {
     tasks.push(async () => {
-      const response = await fetcher('./data/fasttext/'+file.file+'?sha='+file.sha256);
-      if (!response.ok) throw new Error('Ergänzende Wortvektoren konnten nicht geladen werden');
+      const response = await fetcher('./data/' + file.file + '?sha=' + file.sha256);
+      if (!response.ok) throw new Error('Wortschatz konnte nicht geladen werden');
       const bytes = await response.arrayBuffer();
-      if (bytes.byteLength !== file.bytes) throw new Error('Unvollständige Ergänzungsdaten');
-      await verified(bytes,file.sha256);
-      if (type === 'metadata') extra = JSON.parse(new TextDecoder().decode(bytes));
-      else vectors.set(new Int8Array(bytes),manifest.count*300);
+      if (bytes.byteLength !== file.bytes) throw new Error('Unvollständiger Wortschatz');
+      await verified(bytes, file.sha256);
+      await consume(bytes);
       loaded += bytes.byteLength;
-      onProgress(loaded,total);
+      onProgress(loaded, total);
     });
   }
+  const supplements = [];
+  for (const [source, start, prefix] of [[SUPPLEMENT, manifest.count, 'fasttext/'], [VOCABULARY, expansionStart, '']]) {
+    const metadata = {};
+    supplements.push(metadata);
+    enqueue({...source.metadata, file:prefix + source.metadata.file}, bytes => {
+      const {words, cutoffs} = JSON.parse(new TextDecoder().decode(bytes));
+      if (words.length !== source.count || cutoffs.length !== source.count) throw new Error('Ungültige Ergänzungsdaten');
+      Object.assign(metadata, {words, cutoffs});
+    });
+    enqueue({...source.vectors, file:prefix + source.vectors.file}, bytes => {
+      vectors.set(new Int8Array(bytes), start * 300);
+    });
+  }
+  enqueue(VOCABULARY.language, async bytes => {
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    language.vocabulary = await new Response(stream).json();
+    if (Object.keys(language.vocabulary.aliases).length !== VOCABULARY.forms) throw new Error('Ungültiger Wortschatz');
+  });
   async function worker(){while(next<tasks.length){const task=tasks[next++];await task();}}
-  await Promise.all(Array.from({length:4},worker));if (extra.words.length !== SUPPLEMENT.count || extra.cutoffs.length !== SUPPLEMENT.count) throw new Error('Ungültige Ergänzungsdaten');
-  language.calibration.cutoffs.push(...extra.cutoffs);
-  return new Lexicon({...manifest,baseCount:manifest.count,count:manifest.count+SUPPLEMENT.count,
-    words:manifest.words.concat(extra.words)},vectors,language);
+  await Promise.all(Array.from({length:4},worker));
+  const [extra, expansion] = supplements;
+  language.calibration.cutoffs = language.calibration.cutoffs.concat(extra.cutoffs, expansion.cutoffs);
+  return new Lexicon({...manifest,baseCount:manifest.count,expansionStart,count:expansionStart+VOCABULARY.count,
+    words:manifest.words.concat(extra.words, expansion.words)},vectors,language);
 }
 export function links(words,lexicon,version,threshold=LINK_THRESHOLD) {
   const all=[];

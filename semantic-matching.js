@@ -1,4 +1,5 @@
 // Strengths are game weights for different kinds of evidence.
+const MIN_CONTEXT_CUTOFF = .285;
 const types = {
   synonym: {score: .86, label: 'Wörterbuch-Synonym'},
   kind: {score: .78, label: 'Oberbegriff'},
@@ -17,7 +18,7 @@ const editorial = {
   health: [['gesundheit', 'vitamin']],
 };
 
-export function lexicalEvidence(data = {}) {
+export function lexicalEvidence(data = {}, additions = {}) {
   const edges = new Map();
   const definitions = new Set((data.relations?.definition ?? []).map(([a, b]) => pairKey(a, b)));
   const compounds = new Set();
@@ -34,6 +35,8 @@ export function lexicalEvidence(data = {}) {
         compounds.add(b);
       }
     }
+    // New words are gated by their vocabulary version, even in compounds.
+    for (const [a, b] of additions[reason] ?? []) add(reason, a, b);
     for (const [a, b] of editorial[reason] ?? []) add(reason, a, b);
   }
   return {edges, definitions, compounds};
@@ -42,7 +45,7 @@ export function lexicalEvidence(data = {}) {
 export const pairKey = (a, b) => a < b ? a + '|' + b : b + '|' + a;
 
 export function contextualEvidence(base, strongest, localCutoff, definition) {
-  const cutoff = Math.max(.285, localCutoff);
+  const cutoff = Math.max(MIN_CONTEXT_CUTOFF, localCutoff);
   const corroborated = .8 * base + .2 * strongest;
   const adjusted = definition && base >= .20 ? corroborated + .035 : corroborated;
   const evidence = base < .23 ? Math.min(adjusted, cutoff * Math.max(0, base) / .23) : adjusted;
@@ -131,5 +134,78 @@ export class DefinitionEvidence {
       }
     }
     return strength >= threshold ? {score:strength, reason:'definition', label:'Wörterbuchdefinition'} : null;
+  }
+}
+
+// Each row has one density byte and 300 four-bit coordinates. Keep the
+// packed representation in memory and compute norms only for played words.
+export class Numberbatch {
+  constructor(buffer, count) {
+    const offset = buffer.byteLength - count * 151;
+    if (offset <= 0) throw new Error('Unvollständige Numberbatch-Daten');
+    const words = new TextDecoder().decode(new Uint8Array(buffer, 0, offset)).split('\n');
+    this.index = new Map(words.map((word, i) => [word, i]));
+    if (words.length !== count || this.index.size !== count) throw new Error('Ungültiger Numberbatch-Wortschatz');
+    this.density = new Uint8Array(buffer, offset, count);
+    this.packed = new Uint8Array(buffer, offset + count);
+    this.norms = new Float64Array(count);
+  }
+
+  dot(i, j) {
+    let sum = 0;
+    for (let k = 0; k < 150; k++) {
+      const x = this.packed[i * 150 + k], y = this.packed[j * 150 + k];
+      sum += ((x >> 4) - 7) * ((y >> 4) - 7) + ((x & 15) - 7) * ((y & 15) - 7);
+    }
+    return sum;
+  }
+
+  norm(i) {
+    return this.norms[i] ||= Math.sqrt(this.dot(i, i));
+  }
+
+  cosine(a, b) {
+    const i = this.index.get(a), j = this.index.get(b);
+    if (i === undefined || j === undefined) return null;
+    return this.dot(i, j) / (this.norm(i) * this.norm(j));
+  }
+
+  localDensity(a, b) {
+    return (this.density[this.index.get(a)] + this.density[this.index.get(b)]) / 510;
+  }
+
+  // Check one dictionary step only. Compounds often introduce a narrower
+  // meaning, so they cannot lend their context to a substring.
+  senseEvidence(a, b, similarity, context, lexicon) {
+    let best = 0;
+    for (const [word, other] of [[a, b], [b, a]]) {
+      for (const synonym of lexicon.synonymsOf(word)) {
+        if (similarity >= .22 && lexicon.semantics.edges.get(pairKey(synonym, other))?.reason === 'kind') {
+          return {score: .55 + .15 * similarity, reason: 'sense', label: 'Synonym und Oberbegriff'};
+        }
+        if (context < .08 || synonym === other || synonym.includes(word) || word.includes(synonym)) continue;
+        if (this.cosine(word, synonym) < .50 || lexicon.cosine(word, synonym) < .20) continue;
+        const graph = this.cosine(synonym, other), usage = lexicon.cosine(synonym, other);
+        if (graph >= .30 && usage >= .15 && graph >= this.localDensity(synonym, other) + .04) {
+          best = Math.max(best, .7 * graph + .3 * usage);
+        }
+      }
+    }
+    return best >= MIN_CONTEXT_CUTOFF ? {score: Math.min(.59, .5 + .8 * (best - .25)), reason: 'sense', label: 'Kontext eines Synonyms'} : null;
+  }
+
+  relation(a, b, context, lexicon) {
+    const similarity = this.cosine(a, b);
+    if (similarity === null || similarity < .15 || context === null) return null;
+    // Guard against translations/false friends with incompatible German usage.
+    if (similarity - context > .55) return null;
+    const density = this.localDensity(a, b);
+    const cutoff = .25 + .5 * (density - .28);
+    const combined = .7 * similarity + .3 * context;
+    const score = context < .10 ? 0 : combined < cutoff
+      ? .5 * combined / cutoff : Math.min(.82, .5 + .8 * (combined - cutoff));
+    const graph = {score, reason: 'numberbatch', label: 'ConceptNet und Kontext'};
+    if (similarity < Math.max(.20, density - .08) || score >= .5) return graph;
+    return chooseEvidence(graph, this.senseEvidence(a, b, similarity, context, lexicon));
   }
 }

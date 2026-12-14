@@ -15,7 +15,9 @@ Wortkarten hängen an gedämpften Federn und stoßen einander ab. Neue Wörter p
 
 Das Netz wächst mit der Wortzahl, lässt sich mobil über den Hintergrund scrollen und pausiert außerhalb des sichtbaren Bereichs sowie in inaktiven Tabs. „Bewegung reduzieren“ im Betriebssystem schaltet die Animationen ab und ordnet die Wörter direkt an. Darstellung und Physik liegen getrennt in `word-graph.js` und `graph-physics.js`; die Bedeutungsbewertung bleibt unverändert.
 
-## Bedeutungsmodell – dieselbe öffentliche Basis wie Kontexto
+## Bedeutungsmodell
+
+Wortabgleich v8 kombiniert fastText und deutsche Wörterbuchbelege mit [ConceptNet Numberbatch 19.08](https://github.com/commonsense/conceptnet-numberbatch). Das Modell ergänzt 109.968 deutsche Begriffe mit Wissen über typische Zusammenhänge. Die vier Bit pro Koordinate halten den zusätzlichen Download bei 17,9 MB. Alle Vergleiche laufen im Browser. [Messwerte und Grenzen](MATCHING.md)
 
 [Kontexto nennt `cc.de.300.bin`](https://kontexto.de/blog/wie-funktioniert-fasttext/) von Meta fastText als Grundlage. Semantio verwendet den dazu veröffentlichten **`cc.de.300.vec.gz`-Export**: 300-dimensionale deutsche Vektoren, trainiert auf Common Crawl und Wikipedia. [Offizielle Modellbeschreibung und Download](https://fasttext.cc/docs/en/crawl-vectors.html).
 
@@ -28,6 +30,10 @@ Die alte Bewertung mit festen Synonym- und Themenpunkten (86 % / 64 % / 0 %) wur
 
 **Gleiche öffentliche Modellbasis bedeutet keine identischen Kontexto-Ränge.** Wortauswahl, Referenzmenge, Schreibweisen und Komprimierung sind eigene Entscheidungen. Die proprietären Rätsel-/Rangtabellen von Kontexto werden nicht verwendet. Der Text-Export enthält keine Subword-Matrizen für neue, unbekannte Wörter; fehlende Wörter werden ausdrücklich gemeldet.
 
+### Erweiterter Wortschatz
+
+Version 8 ergänzt 58.133 Stichwörter mit eigenen Vektoren aus dem vollständigen deutschen fastText-Export. Dazu gehören „Krankenhausaufenthalt“, „Notfallversorgung“, „Wasserpumpe“ und „Frühstücksbuffet“. 276.255 weitere Beugungsformen aus dem deutschen Wiktionary zählen wie ihre Grundform. Insgesamt erkennt das Spiel 437.751 verschiedene Eingaben mit 146.531 unterschiedlichen Grundformen. Die Erweiterung ändert keine bereits vergebenen Wort-IDs.
+
 ### Verbesserte Verbindungen
 
 Seit 17.11.2026 verwendet Semantio eine kombinierte **Verbindungsstärke von 0–100 %**. Sie ist kein reiner Kosinuswert und keine Wahrscheinlichkeit. Ab **49,95 % (angezeigt als 50,0 %)** entsteht eine Verbindung.
@@ -39,11 +45,13 @@ Seit 17.11.2026 verwendet Semantio eine kombinierte **Verbindungsstärke von 0�
 
 Die [Matching-Dokumentation](MATCHING.md) beschreibt die Bewertung und ihre Grenzen.
 
-Seit dem 21.11.2026 verwendet das Tagesrätsel 2.048 automatisch zusammengestellte Wortpaare. Der Generator zieht aus vertrauten, im Wörterbuch verfügbaren Nomen. Beide Startwörter haben unter 10 % Verbindungsstärke. Jedes Paar hat einen geprüften Lösungsweg im Normalmodus und im Hardmode. Weitere Lösungen können im größeren Spielwörterbuch möglich sein.
+### Tagesrätsel und Archiv
 
-Das lokale Kalenderdatum bestimmt den Eintrag. Kein Wortpaar kommt in den ersten 2.048 Tagen zweimal vor. Danach wiederholt sich die Folge. Die früheren 28 Paare bleiben für das Archiv vor dem Stichtag und für den Übungsmodus verfügbar.
+Der Katalog enthält **8.192 verschiedene Wortpaare**. Der Spieltag richtet sich nach dem lokalen Datum. Die ursprünglichen 2.048 Paare ab dem 21.11.2026 behalten ihre Reihenfolge. Danach folgen 6.144 neue Paare. Die Startwörter haben weniger als 10 % Verbindungsstärke. Jedes Rätsel ist im Normalmodus und im Hardmode lösbar.
 
-`node scripts/build-daily-puzzles.mjs` reproduziert die Datumsfolge. `node scripts/build-puzzle-routes.mjs` prüft und aktualisiert ihre Lösungswege für die aktuellen Regeln.
+Über die Einstellungen sind 2.192 zusätzliche Archivtage vom 01.01.2020 bis zum 31.12.2025 sofort spielbar. Diese Tage verwenden das Ende des erweiterten Katalogs. Vom 01.01. bis zum 20.11.2026 gilt weiter die alte Folge aus 28 Übungspaaren. Nach dem Abschluss einer Tagesrunde führt „Ungespieltes Archivrätsel öffnen“ zu einem noch nicht begonnenen Rätsel im selben Modus. Dabei werden die wiederkehrenden Übungspaare übersprungen.
+
+Die früheren Daten bleiben getrennt in `catalog-v1.js`, `routes-v4.js` und den historischen Hardmode-Dateien. `node scripts/extend-daily-puzzles.mjs` baut die zusätzlichen Paare deterministisch aus `data/associations.txt` und `data/daily/nouns.txt`. Der Generator schließt vertauschte Duplikate, Wiederholungen eines Start- oder Zielworts innerhalb der letzten sieben Tage und Abkürzungen auf dem vorgegebenen Weg aus. Die zusätzlichen Wege lassen sich bereits unter den Referenzregeln v5 im Hardmode spielen. `npm test` prüft beide Modi und die Punkte aller Referenzwege.
 
 ### Punktewertung
 
@@ -81,7 +89,19 @@ npm test
 npm run build
 ```
 
-Der Builder verarbeitet nur die ersten 600.000 Zeilen und speichert einen nach dem Wortfilter versionierten Extraktionscache. `manifest.json` dokumentiert Quellmodell, Transformation, Wortauswahl, Prüfsummen und Routingpfade. `data/lexicon.json` und `data/associations.txt` dienen nur der historischen Wortauswahl, **nicht** der Ähnlichkeitsbewertung. Mit `scripts/build-data.py` lässt sich der ursprüngliche OpenThesaurus-Filter erneut erzeugen.
+Der Builder des Basismodells verarbeitet nur die ersten 600.000 Zeilen und speichert einen nach dem Wortfilter versionierten Extraktionscache. `manifest.json` dokumentiert Quellmodell, Transformation, Wortauswahl, Prüfsummen und Routingpfade. `data/lexicon.json` und `data/associations.txt` dienen nur der historischen Wortauswahl, **nicht** der Ähnlichkeitsbewertung. Mit `scripts/build-data.py` lässt sich der ursprüngliche OpenThesaurus-Filter erneut erzeugen.
+
+### Wortschatz v8 reproduzieren
+
+Für die Erweiterung genügen die eingecheckten Basisdaten, Python ab 3.11 und NumPy. Der Datenbau prüft die SHA-256-Werte der Eingabedateien. Die Kaikki-Adresse liefert einen wechselnden Export. Für identische Ergebnisse ist der in `scripts/build-vocabulary.py` bezeichnete Stand nötig.
+
+```sh
+curl -fL https://kaikki.org/dewiktionary/raw-wiktextract-data.jsonl.gz -o /tmp/wikt-de.gz
+curl -fL https://dl.fbaipublicfiles.com/fasttext/vectors-crawl/cc.de.300.vec.gz -o /tmp/cc.de.300.vec.gz
+python scripts/build-vocabulary.py /tmp/cc.de.300.vec.gz /tmp/wikt-de.gz
+```
+
+Danach [Numberbatch neu bauen](data/numberbatch/NOTICE.md), `npm test` und `npm run build` ausführen. Die fertigen Wortlisten und Vektoren werden mit der Website ausgeliefert. Zum Entpacken der Wortformen braucht der Browser die seit 2023 breit verfügbare Compression Streams API.
 
 ## GitHub Pages
 
@@ -104,6 +124,7 @@ npm run build
 ## Quellen und Lizenzen
 
 - Spielidee: [Linxicon / Trainwreck Labs](https://linxicon.com). Programmcode und Gestaltung wurden unabhängig implementiert. Bestehende Code-Lizenz: `LICENSE`.
+- ConceptNet Numberbatch 19.08 von Luminoso Technologies, Inc., bearbeitet unter **CC BY-SA 4.0**. [Quelle und Datenbau](data/numberbatch/NOTICE.md)
 - Vektoren: Meta / fastText-Autoren, *Learning Word Vectors for 157 Languages*, Grave et al., LREC 2018. **CC BY-SA 3.0**, einschließlich der bearbeiteten Vektoren. Quelle, Veränderungen, vollständige Lizenz: `data/fasttext/NOTICE.md` und `LICENSE-CC-BY-SA-3.0.txt`.
 - Wortfilter: [OpenThesaurus](https://www.openthesaurus.de), © Daniel Naber und Mitwirkende, Export 15.11.2026, bearbeitet, **CC BY-SA 4.0**. Siehe `data/OPENTHESAURUS-LICENSE.txt`.
 - Ergänzende Wortauswahl: [wordfreq](https://github.com/rspeer/wordfreq) 3.1.1, © Robyn Speer und Mitwirkende. Häufigkeitsdaten **CC BY-SA 4.0**; Paketcode Apache 2.0. Attribution der zugrunde liegenden Korpora: `data/WORDFREQ-NOTICE.md` und `WORDFREQ-LICENSE.txt`.

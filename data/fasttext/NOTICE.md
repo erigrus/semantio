@@ -12,3 +12,13 @@ Modifications: select supported words from the first 600,000 source rows (source
 The text export supplies vectors for known words. This browser subset does not include the large binary model's subword matrices and therefore cannot synthesize vectors for unseen words. Selection metadata and the vocabulary also derive from OpenThesaurus and wordfreq; see ../OPENTHESAURUS-LICENSE.txt and ../WORDFREQ-NOTICE.md for their CC BY-SA 4.0 terms. These data licenses do not change the separate source-code license.
 
 Die Ergänzungsvektoren in supplement-v5.i8 und ihre Kalibrierung beruhen auf denselben deutschen Meta-fastText-Vektoren (Text- und Binärfassung, CC BY-SA 3.0). Bearbeitungen umfassen Wortauswahl aus den im Projekt dokumentierten Wörterbuchdaten, Subword-Berechnung für fehlende Wörter, Zentrierung, Projektion und int8-Quantisierung. Siehe scripts/build-supplement.py.
+
+## Vocabulary v8
+
+The vectors in `vocabulary-v8.i8` and their calibration in `vocabulary-v8.json`
+derive from the same Meta fastText text export under CC BY-SA 3.0. The builder
+scans all two million source rows, retains observed vectors only and applies
+the original centering, principal component removal, signed int8 quantization
+and neighborhood calibration. The vocabulary selection uses OpenThesaurus and
+German Wiktionary headwords, credited in ../relationships/NOTICE.md, under
+CC BY-SA 4.0. See ../../scripts/build-vocabulary.py for the transformation.
