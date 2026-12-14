@@ -53,7 +53,7 @@ def quantize(rows):
 
 def build(path):
     base = read('fasttext/manifest.json')['words']
-    extra = read('fasttext/supplement-v5.json')['words']
+    extra = read('fasttext/supplement-v5.json')['words'] + read('fasttext/vocabulary-v8.json')['words']
     forms = read('relationships/forms.json')['groups']
     independent = set(read('relationships/wiktionary.json')['independentForms'])
     lemmas = {i: lemma for lemma, *ids in forms for i in ids}

@@ -1,8 +1,23 @@
 # Verbindungsstärke in Semantio
 
+## Wortschatz v8 vom 14.12.2026
+
+Neue und offene Spiele nutzen `de-relations-v8`. Die Schwellen und die Berechnung aus v7 bleiben erhalten. Abgeschlossene Runden behalten ihre gespeicherte Regelversion. Die Erweiterung fügt 58.133 Wörter mit eigenen fastText-Vektoren und 98.276 Wörterbuchbeziehungen hinzu. 40.597 der neuen Wörter haben zusätzlich einen Numberbatch-Vektor. Alle 69.371 bisherigen Numberbatch-Vektoren und ihre Kalibrierung sind unverändert.
+
+| Umfang nach Prüfung mit der Spiel-Engine | v7 | v8 |
+| --- | ---: | ---: |
+| Eingaben mit 3 bis 24 Buchstaben | 103.363 | 437.751 |
+| Unterschiedliche Grundformen im Spiel | 88.398 | 146.531 |
+| Eigene fastText-Vektoren | 102.599 | 160.732 |
+| Numberbatch-Vektoren | 69.371 | 109.968 |
+
+Die 276.255 zusätzlichen Beugungen teilen die Bewertung der zugehörigen Grundform. Zum Beispiel zählen „Wasserpumpe“ und „Wasserpumpen“ zusammen als ein Begriff. Der Datenbau berücksichtigt nur eindeutig zugeordnete Formen mit grammatischer Kennzeichnung. Die zusätzliche Datenmenge für die Wortmodelle und Wörterbuchbelege beträgt rund 27,3 MB vor HTTP-Kompression. Der Browser entpackt die Beugungen und Beziehungen lokal.
+
+Quellen und Aufbau stehen in den Datennachweisen für [fastText](data/fasttext/NOTICE.md), [Wiktionary](data/relationships/NOTICE.md) und [Numberbatch](data/numberbatch/NOTICE.md).
+
 ## Wortabgleich v7 vom 14.12.2026
 
-Neue und offene Runden verwenden `de-relations-v7`. Abgeschlossene, verbuchte Runden behalten ihre gespeicherte Version. Die Schwellen bleiben bei 50,0 % und 60,0 %. Die Referenzwege und die Punkteformel bleiben unverändert.
+Mit `de-relations-v7` kam ConceptNet Numberbatch hinzu. Abgeschlossene, verbuchte Runden behalten ihre gespeicherte Version. Die Schwellen bleiben bei 50,0 % und 60,0 %. Die Referenzwege und die Punkteformel bleiben unverändert.
 
 ### Beispiel aus dem Tagesrätsel „Saft – Krankenhaus“
 

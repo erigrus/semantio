@@ -18,7 +18,7 @@ const editorial = {
   health: [['gesundheit', 'vitamin']],
 };
 
-export function lexicalEvidence(data = {}) {
+export function lexicalEvidence(data = {}, additions = {}) {
   const edges = new Map();
   const definitions = new Set((data.relations?.definition ?? []).map(([a, b]) => pairKey(a, b)));
   const compounds = new Set();
@@ -35,6 +35,8 @@ export function lexicalEvidence(data = {}) {
         compounds.add(b);
       }
     }
+    // New words are gated by their vocabulary version, even in compounds.
+    for (const [a, b] of additions[reason] ?? []) add(reason, a, b);
     for (const [a, b] of editorial[reason] ?? []) add(reason, a, b);
   }
   return {edges, definitions, compounds};

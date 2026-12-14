@@ -90,3 +90,16 @@ stored separately. Index entries omit the original definition sentences.
 
 Rebuild the index and its manifest with
 `python scripts/build-definition-evidence.py /path/to/raw-wiktextract-data.jsonl.gz`.
+
+## vocabulary-v8.bin — additional forms and lexical relationships
+
+Derived from German Wiktionary by its contributors via
+[Kaikki / Wiktextract](https://kaikki.org/dewiktionary/raw-wiktextract-data.jsonl.gz),
+source SHA-256 `1d176ad7247c339481d9b2926b7105bd285820c8de21f927e4be4eb2ff4288f2`.
+The German Wiktionary and OpenThesaurus headword selections, adapted forms
+and relationships are distributed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+See the credits and entry history information above. Changes include filtering
+by part of speech, sense and availability of a vector, lowercasing, excluding
+ambiguous inflections and retaining links that touch a new headword. The binary
+file is gzip-compressed UTF-8 JSON with aliases and relation pairs. The
+complete transformation is in ../../scripts/build-vocabulary.py.

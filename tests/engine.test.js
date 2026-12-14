@@ -1,8 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {Lexicon,MODEL_VERSION,SCORING_VERSION,DEFINITION_VERSION,SUPPLEMENT_VERSION,PREVIOUS_SCORING_VERSION,LEGACY_SCORING_VERSION,LINK_THRESHOLD,HARD_LINK_THRESHOLD,PREVIOUS_HARD_LINK_THRESHOLD,HARD_ATTEMPT_LIMIT,normalize,links,boardPath,averagePathStrength,puzzlePoints,puzzleReference,referencePuzzlePoints,formatPuzzlePoints,PAIRS,legacyDailyPair,dateKey,formatScore,loadLexicon} from '../engine.js';
-import {dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from '../daily-puzzles.js';
+import {Lexicon,MODEL_VERSION,SCORING_VERSION,NUMBERBATCH_VERSION,DEFINITION_VERSION,SUPPLEMENT_VERSION,PREVIOUS_SCORING_VERSION,LEGACY_SCORING_VERSION,LINK_THRESHOLD,HARD_LINK_THRESHOLD,PREVIOUS_HARD_LINK_THRESHOLD,HARD_ATTEMPT_LIMIT,normalize,links,boardPath,averagePathStrength,puzzlePoints,puzzleReference,referencePuzzlePoints,formatPuzzlePoints,PAIRS,legacyDailyPair,dateKey,formatScore,loadLexicon} from '../engine.js';
+import {ARCHIVE_START, DAILY_COUNT, unplayedDaily, dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from '../daily-puzzles.js';
+import {EXTRA_ROUTES} from '../data/daily/extension.js';
 import {DAILY_ROUTES, DAILY_START, MAX_ENDPOINT_SIMILARITY} from '../data/daily/catalog-v1.js';
 const manifest=JSON.parse(readFileSync(new URL('../data/fasttext/manifest.json',import.meta.url)));
 const lexicon = await loadLexicon(undefined, async url => {
@@ -60,6 +61,7 @@ test('Numberbatch recovers missing links on the 14 December board without changi
   const updated = lexicon.relation(a,b);
   assert.ok(previous.score < LINK_THRESHOLD && updated.score >= LINK_THRESHOLD, a + '/' + b);
   assert.equal(updated.cosine, previous.cosine);
+  assert.deepEqual(updated, lexicon.relation(a,b,NUMBERBATCH_VERSION));
   assert.deepEqual(updated, lexicon.relation(b,a));
   assert.deepEqual(lexicon.relation(a,b,DEFINITION_VERSION), previous);
  }
@@ -82,6 +84,31 @@ test('Numberbatch supports different senses without transferring arbitrary synon
  }
  assert.equal(lexicon.numberbatch.cosine('unbekanntxyz','haus'),null);
  assert.ok(Math.abs(lexicon.numberbatch.cosine('haus','haus') - 1) < 1e-12);
+});
+
+test('New German headwords and their inflections have real scores and preserve v7 coverage', () => {
+ assert.equal(lexicon.words.length - lexicon.expansionStart, 58133);
+ assert.ok(Object.keys(lexicon.additionalForms).length > 100000);
+ for (const [word, plural, related] of [
+  ['Krankenhausaufenthalt','Krankenhausaufenthalte','Krankenhaus'],
+  ['Wasserpumpe','Wasserpumpen','Pumpe'],
+  ['Doppelbett','Doppelbetten','Bett'],
+  ['Frühstücksbuffet','Frühstücksbuffets','Frühstück'],
+  ['Notfallversorgung','Notfallversorgungen','Notfall'],
+ ]) {
+  assert.equal(lexicon.has(word,NUMBERBATCH_VERSION), false, word);
+  assert.equal(lexicon.score(word,related,NUMBERBATCH_VERSION), null);
+  assert.ok(lexicon.has(word) && lexicon.has(plural),word);
+  assert.equal(lexicon.canonical(plural), normalize(word));
+  assert.equal(lexicon.relation(plural,word).reason, 'form');
+  assert.ok(Number.isFinite(lexicon.cosine(word,related)));
+  assert.equal(lexicon.cosine(plural,related),lexicon.cosine(word,related));
+  assert.equal(lexicon.score(plural,related),lexicon.score(word,related));
+  assert.ok(lexicon.score(word,related) >= LINK_THRESHOLD, word);
+ }
+ assert.equal(lexicon.has('xyzabcxyz'),false);
+ assert.notEqual(lexicon.canonical('aae'), 'albanisch');
+ assert.ok(lexicon.score('Wasserpumpe','Gedicht') < LINK_THRESHOLD);
 });
 
 test('German normalization and vector coverage',()=>{assert.equal(normalize('  BÄUME  '),'bäume');for(const word of ['Wasser','Bäume','Straße','Sonnenlicht','Erdbeere','Himbeere'])assert.ok(lexicon.has(word),word);assert.ok(!lexicon.has('xyzabcxyz'));assert.equal(lexicon.score('xyzabcxyz','wasser'),null);});
@@ -128,6 +155,9 @@ test('Missing and corrupt shards fail rather than falling back to old scores',as
   [{ok:true, arrayBuffer:async()=>new ArrayBuffer(readFileSync(new URL('../data/numberbatch/de-19.08.i4',import.meta.url)).length)}, /Prüfsumme/],
  ]) {
   await assert.rejects(loadLexicon(undefined, url=>url.includes('/numberbatch/') ? failure : fetchData(url)), error);
+ }
+ for (const asset of ['fasttext/vocabulary-v8.json','fasttext/vocabulary-v8.i8','relationships/vocabulary-v8.bin']) {
+  await assert.rejects(loadLexicon(undefined, url=>url.includes(asset) ? {ok:false} : fetchData(url)), /Wortschatz/);
  }
  await assert.rejects(loadLexicon(()=>{},async url=>url.endsWith('.i8')||url.includes('.i8?')?{ok:false}:fetchData(url)),/geladen/);
  await assert.rejects(loadLexicon(()=>{},async url=>url.includes('/vectors-')?{ok:true,arrayBuffer:async()=>new ArrayBuffer(1)}:fetchData(url)),/Unvollständige/);
@@ -225,7 +255,7 @@ test('Every published daily and practice reference earns at least 10,000 points 
   const threshold = hard ? HARD_LINK_THRESHOLD : LINK_THRESHOLD;
   const limit = hard ? HARD_ATTEMPT_LIMIT : 48;
   const start = Date.parse(DAILY_START + 'T00:00:00Z');
-  const daily = DAILY_ROUTES.map((_, i) => dailyRoute(new Date(start + i * 86_400_000).toISOString().slice(0, 10), hard));
+  const daily = Array.from({length: DAILY_COUNT}, (_, i) => dailyRoute(new Date(start + i * 86_400_000).toISOString().slice(0, 10), hard));
   const practice = PAIRS.map(([a, b]) => practiceRoute(a, b, hard));
   for (const route of [...daily, ...practice]) {
    const reference = puzzleReference(route, lexicon, SUPPLEMENT_VERSION, threshold);
@@ -333,7 +363,7 @@ test('Generated daily catalog uses unique, distant pairs with playable solutions
  const pairKey = (a, b) => [a, b].sort().join('|');
  const seen = new Set(PAIRS.map(([a, b]) => pairKey(a, b)));
  const recent = [];
- for (const route of DAILY_ROUTES) {
+ for (const [index,route] of [...DAILY_ROUTES, ...EXTRA_ROUTES].entries()) {
   const a = route[0], b = route.at(-1);
   const key = pairKey(a, b);
   assert.ok(!seen.has(key), key);
@@ -346,6 +376,13 @@ test('Generated daily catalog uses unique, distant pairs with playable solutions
   assert.ok(route.every(word => lexicon.has(word)), key);
   assert.ok(lexicon.score(a, b) < MAX_ENDPOINT_SIMILARITY, key);
   assert.ok(route.length <= HARD_ATTEMPT_LIMIT + 2, key);
+  if (index >= DAILY_ROUTES.length) {
+   assertPuzzleRoute(route, a, b, HARD_LINK_THRESHOLD, HARD_ATTEMPT_LIMIT, SUPPLEMENT_VERSION);
+   assertPuzzleRoute(route, a, b, HARD_LINK_THRESHOLD, HARD_ATTEMPT_LIMIT);
+   const board = [a, b, ...route.slice(1,-1)];
+   assert.equal(boardPath(board, links(board,lexicon)).length, route.length, key);
+   continue;
+  }
   for (let i = 1; i < route.length; i++) {
    assert.ok(lexicon.score(route[i - 1], route[i], PREVIOUS_SCORING_VERSION) >= PREVIOUS_HARD_LINK_THRESHOLD, key);
   }
@@ -367,6 +404,27 @@ test('Daily schedule preserves archive dates and advances through the generated 
   assertPuzzleRoute(dailyRoute(dayKey(i)), route[0], route.at(-1), LINK_THRESHOLD, 48);
   assertPuzzleRoute(dailyRoute(dayKey(i), true), route[0], route.at(-1), HARD_LINK_THRESHOLD, HARD_ATTEMPT_LIMIT);
  }
- assert.deepEqual(dailyRoute(dayKey(DAILY_ROUTES.length)), dailyRoute(dayKey(0)));
- assert.deepEqual(dailyRoute(dayKey(DAILY_ROUTES.length), true), dailyRoute(dayKey(0), true));
+ assert.equal(DAILY_COUNT, 8192);
+ assert.deepEqual(dailyRoute(dayKey(DAILY_ROUTES.length)), EXTRA_ROUTES[0]);
+ assert.deepEqual(dailyRoute('2025-12-31'), EXTRA_ROUTES.at(-1));
+ assert.equal(dailyRoute('2026-01-01'), null);
+ assert.equal(dailyRoute('2019-12-31'), null);
+ const archived = new Set();
+ for (let day = Date.parse(ARCHIVE_START); day < Date.parse('2026-01-01'); day += 86400000) {
+  const key = new Date(day).toISOString().slice(0,10);
+  const route = dailyRoute(key);
+  assert.deepEqual(dailyPair(key), [route[0], route.at(-1)]);
+  assert.deepEqual(dailyRoute(key, true), route);
+  archived.add(dailyPair(key).sort().join('|'));
+ }
+ assert.equal(archived.size, 2192);
+ assert.deepEqual(dailyRoute(dayKey(DAILY_COUNT)), dailyRoute(dayKey(0)));
+ assert.deepEqual(dailyRoute(dayKey(DAILY_COUNT), true), dailyRoute(dayKey(0), true));
+});
+
+test('Unplayed archive dates skip today, past saves and the repeating practice interval', () => {
+ assert.equal(unplayedDaily('2020-01-01', () => false), null);
+ assert.equal(unplayedDaily('2020-01-02', () => false), '2020-01-01');
+ assert.equal(unplayedDaily('2026-11-22', key => key !== '2026-11-21', () => 0), '2026-11-21');
+ assert.equal(unplayedDaily('2026-11-21', key => key < '2026-01-01'), null);
 });

@@ -1,5 +1,5 @@
 export const NUMBERBATCH = {
-  "count": 69371,
-  "bytes": 11252897,
-  "sha256": "defdebcd6533edd819699d621ae0a10b26c7a583e364804b9e6eebc3b24f5c3b"
+  "count": 109968,
+  "bytes": 17903727,
+  "sha256": "682ed571163b510d8842053c9a96a1bb9a48b06135103e80c889d51744aa4e3a"
 };

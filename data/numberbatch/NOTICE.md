@@ -12,7 +12,7 @@ Proceedings of AAAI 2017.
 ## Rebuild
 
 Use Python 3.11+ and NumPy (tested with Python 3.12 and NumPy 2.3.5).
-Run from the repository root with the fastText vocabulary, supplement and
+Run from the repository root with the fastText vocabulary, v5 supplement, v8 vocabulary extension and
 linguistic data in place. The source download is about 3.2 GB.
 
 ```sh
