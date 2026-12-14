@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {Lexicon,MODEL_VERSION,SCORING_VERSION,SUPPLEMENT_VERSION,PREVIOUS_SCORING_VERSION,LEGACY_SCORING_VERSION,LINK_THRESHOLD,HARD_LINK_THRESHOLD,PREVIOUS_HARD_LINK_THRESHOLD,HARD_ATTEMPT_LIMIT,normalize,links,boardPath,averagePathStrength,puzzlePoints,puzzleReference,referencePuzzlePoints,formatPuzzlePoints,PAIRS,legacyDailyPair,dateKey,formatScore,loadLexicon} from '../engine.js';
+import {Lexicon,MODEL_VERSION,SCORING_VERSION,DEFINITION_VERSION,SUPPLEMENT_VERSION,PREVIOUS_SCORING_VERSION,LEGACY_SCORING_VERSION,LINK_THRESHOLD,HARD_LINK_THRESHOLD,PREVIOUS_HARD_LINK_THRESHOLD,HARD_ATTEMPT_LIMIT,normalize,links,boardPath,averagePathStrength,puzzlePoints,puzzleReference,referencePuzzlePoints,formatPuzzlePoints,PAIRS,legacyDailyPair,dateKey,formatScore,loadLexicon} from '../engine.js';
 import {dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from '../daily-puzzles.js';
 import {DAILY_ROUTES, DAILY_START, MAX_ENDPOINT_SIMILARITY} from '../data/daily/catalog-v1.js';
 const manifest=JSON.parse(readFileSync(new URL('../data/fasttext/manifest.json',import.meta.url)));
@@ -14,7 +14,9 @@ test('Supplemented compounds retain distinct contextual scores and preserve arch
     const value = lexicon.score('Eisblock',related);
     assert.ok(value >= LINK_THRESHOLD);
     assert.equal(value,lexicon.score(related,'Eisblock'));
-    assert.equal(value,lexicon.score('Eisblock',related,SUPPLEMENT_VERSION));
+    const archived = lexicon.score('Eisblock',related,DEFINITION_VERSION);
+    assert.equal(archived,lexicon.score('Eisblock',related,SUPPLEMENT_VERSION));
+    assert.ok(value >= archived);
     assert.equal(lexicon.score('Eisblock',related,'de-relations-v4'),0);
   }
   for (const other of ['Burg','Verlies']) assert.ok(lexicon.score('Eisblock',other) < LINK_THRESHOLD);
@@ -41,6 +43,47 @@ test('German definitions support weak context across domains while holding back 
  board.push('wolke');
  assert.ok(boardPath(board,links(board,lexicon)).length);
 });
+test('Numberbatch recovers missing links on the 14 December board without changing archived rounds', () => {
+ const words = 'saft krankenhaus mensch arbeiten arbeit beschäftigung schnitt operation flüssigkeit körper anatomie beruf chirurg verletzung organ skalpell körperflüssigkeit gift arzt krebs vergiftung notfall'.split(' ');
+ assert.deepEqual(dailyPair('2026-12-14'), words.slice(0, 2));
+ const archived = links(words, lexicon, DEFINITION_VERSION);
+ const current = links(words, lexicon);
+ assert.equal(archived.length, 25);
+ assert.ok(current.length >= 40);
+ assert.ok(current.every(edge => edge.score >= LINK_THRESHOLD));
+ for (const [a,b] of [
+  ['schnitt','skalpell'], ['schnitt','verletzung'], ['anatomie','organ'],
+  ['krankenhaus','operation'], ['arzt','notfall'], ['arbeiten','beschäftigung'],
+  ['arzt','operation'], ['verletzung','krankenhaus'],
+ ]) {
+  const previous = lexicon.relation(a,b,DEFINITION_VERSION);
+  const updated = lexicon.relation(a,b);
+  assert.ok(previous.score < LINK_THRESHOLD && updated.score >= LINK_THRESHOLD, a + '/' + b);
+  assert.equal(updated.cosine, previous.cosine);
+  assert.deepEqual(updated, lexicon.relation(b,a));
+  assert.deepEqual(lexicon.relation(a,b,DEFINITION_VERSION), previous);
+ }
+ assert.equal(lexicon.relation('Schnitt','Verletzung').reason, 'sense');
+ assert.equal(lexicon.relation('Schnitt','Skalpell').reason, 'numberbatch');
+ assert.equal(lexicon.score('Schnitt','Verletzungen'), lexicon.score('Schnitt','Verletzung'));
+ assert.ok(lexicon.score('Anatomie','Organ') >= HARD_LINK_THRESHOLD);
+ for (const [a,b] of [['Saft','Krankenhaus'],['Arbeit','Operation'],['Gift','Skalpell'],['Schnitt','Beruf']]) {
+  assert.ok(lexicon.score(a,b) < LINK_THRESHOLD, a + '/' + b);
+ }
+});
+
+test('Numberbatch supports different senses without transferring arbitrary synonym contexts', () => {
+ for (const [a,b] of [['Film','Star'],['Essen','Frucht'],['Telefon','Kommunikation'],['Planet','Astronom']]) {
+  assert.ok(lexicon.score(a,b,DEFINITION_VERSION) < LINK_THRESHOLD);
+  assert.ok(lexicon.score(a,b) >= LINK_THRESHOLD, a + '/' + b);
+ }
+ for (const [a,b] of [['Lieferumfang','vollenden'],['mitbringen','verbreiten'],['Grundstück','Nähe']]) {
+  assert.ok(lexicon.score(a,b) < LINK_THRESHOLD, a + '/' + b);
+ }
+ assert.equal(lexicon.numberbatch.cosine('unbekanntxyz','haus'),null);
+ assert.ok(Math.abs(lexicon.numberbatch.cosine('haus','haus') - 1) < 1e-12);
+});
+
 test('German normalization and vector coverage',()=>{assert.equal(normalize('  BÄUME  '),'bäume');for(const word of ['Wasser','Bäume','Straße','Sonnenlicht','Erdbeere','Himbeere'])assert.ok(lexicon.has(word),word);assert.ok(!lexicon.has('xyzabcxyz'));assert.equal(lexicon.score('xyzabcxyz','wasser'),null);});
 test('Cosine uses vector direction, supports negative values, and is symmetric',()=>{
  const vectors=new Int8Array(900);vectors[0]=3;vectors[1]=4;vectors[300]=6;vectors[301]=8;vectors[600]=-3;vectors[601]=-4;
@@ -79,6 +122,13 @@ test('Missing and corrupt shards fail rather than falling back to old scores',as
   const bytes=readFileSync(new URL('../'+url.split('?')[0],import.meta.url));
   return {ok:true,json:async()=>JSON.parse(bytes),arrayBuffer:async()=>Uint8Array.from(bytes).buffer};
  };
+ for (const [failure, error] of [
+  [{ok:false}, /Numberbatch/],
+  [{ok:true, arrayBuffer:async()=>new ArrayBuffer(1)}, /Unvollständige Numberbatch/],
+  [{ok:true, arrayBuffer:async()=>new ArrayBuffer(readFileSync(new URL('../data/numberbatch/de-19.08.i4',import.meta.url)).length)}, /Prüfsumme/],
+ ]) {
+  await assert.rejects(loadLexicon(undefined, url=>url.includes('/numberbatch/') ? failure : fetchData(url)), error);
+ }
  await assert.rejects(loadLexicon(()=>{},async url=>url.endsWith('.i8')||url.includes('.i8?')?{ok:false}:fetchData(url)),/geladen/);
  await assert.rejects(loadLexicon(()=>{},async url=>url.includes('/vectors-')?{ok:true,arrayBuffer:async()=>new ArrayBuffer(1)}:fetchData(url)),/Unvollständige/);
  await assert.rejects(loadLexicon(()=>{},async url=>url.includes('/vectors-')?{ok:true,arrayBuffer:async()=>new ArrayBuffer(manifest.shards.find(s=>url.includes(s.file)).rows*300)}:fetchData(url)),/Prüfsumme/);

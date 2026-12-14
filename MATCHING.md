@@ -1,5 +1,66 @@
 # Verbindungsstärke in Semantio
 
+## Wortabgleich v7 vom 14.12.2026
+
+Neue und offene Runden verwenden `de-relations-v7`. Abgeschlossene, verbuchte Runden behalten ihre gespeicherte Version. Die Schwellen bleiben bei 50,0 % und 60,0 %. Die Referenzwege und die Punkteformel bleiben unverändert.
+
+### Beispiel aus dem Tagesrätsel „Saft – Krankenhaus“
+
+Der Regressionstest in [tests/engine.test.js](tests/engine.test.js) vergleicht alle 231 Paare des gemeldeten 22-Wörter-Bretts. Im Normalmodus steigen die Verbindungen von 25 auf 46. Die Anzeige zeichnet davon 44, weil sie in dichten Gruppen schwächere Linien ausblendet. Im Hardmode steigen die Verbindungen von 9 auf 17.
+
+| Wortpaar | v6 | v7 |
+| --- | ---: | ---: |
+| Schnitt – Verletzung | 4,9 % | 58,8 % |
+| Schnitt – Skalpell | 45,4 % | 61,2 % |
+| Krankenhaus – Verletzung | 19,0 % | 53,6 % |
+| Operation – Krankenhaus | 45,9 % | 55,6 % |
+| Arzt – Operation | 34,4 % | 54,0 % |
+| Anatomie – Organ | 37,6 % | 71,8 % |
+| Arbeiten – Beschäftigung | 25,4 % | 57,1 % |
+| Verletzung – Notfall | 30,8 % | 30,8 % |
+
+### Wahl des Modells
+
+[ConceptNet Numberbatch 19.08](https://github.com/commonsense/conceptnet-numberbatch) verbindet Textvektoren mit einem mehrsprachigen Wissensgraphen. Bei den 326 deutschen WordSim-Paaren mit beiden Vektoren erreicht der reine Kosinus der ausgelieferten Numberbatch-Daten eine Spearman-Korrelation von 0,779 mit menschlichen Bewertungen. Der fastText-Kosinus erreicht 0,667. Auf 951 gemeinsamen SimLex-Paaren liegen die Werte bei 0,646 und 0,417.
+
+In einem Vorversuch mit [multilingual MiniLM](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2) und [multilingual E5 small](https://huggingface.co/intfloat/multilingual-e5-small) lagen die WordSim-Korrelationen bei 0,333 und 0,308. Dafür wurden 337 Paare als einzelne, am Anfang großgeschriebene Grundformen mit den quantisierten ONNX-Exporten von Xenova, Mittelwert über die nicht maskierten Tokens und bei E5 dem Präfix `query: ` verglichen. Das Ergebnis gilt für diese Eingabemethode. Beide Satzmodelle sind für andere Aufgaben konzipiert.
+
+### Berechnung
+
+1. Die bisherige Wertung läuft einschließlich der Definitionen weiter. Bei einem schwachen Treffer oder einem reinen Kontextbezug darf das neue Modell den Wert verbessern. Explizite Wörterbuchtreffer bleiben erhalten. Unbekannte Wörter und Begriffe ohne Numberbatch-Vektor behalten die bisherige Behandlung.
+2. Das zusätzliche Signal kombiniert 70 % Numberbatch-Kosinus mit 30 % fastText-Kosinus. Für eng besiedelte Bereiche steigt die Anforderung anhand der lokalen Nachbarschaft beider Wörter. Stark abweichende Signale werden begrenzt, damit etwa „Apple“ und „Apfel“ getrennt bleiben.
+3. Bei Mehrdeutigkeit darf ein einzelner OpenThesaurus-Synonymschritt mit einer belegten Oberbegriffsbeziehung oder zusätzlicher Stützung in beiden Modellen helfen. So lässt sich „Schnitt“ über „Schnittwunde“ als Verletzung erkennen. Die Regeln gelten unabhängig vom aktuellen Brett.
+4. Der Browser lädt zusätzlich 11.252.897 Byte für 69.371 Begriffe. [Datenbau, Quelle und Lizenz](data/numberbatch/NOTICE.md) dokumentieren die Vier-Bit-Quantisierung und die Kalibrierung.
+
+### Vergleich mit menschlichen Urteilen
+
+Das [deutsche WordSim-353](https://github.com/nmrksic/eval-multilingual-simlex/tree/357851b264ca5c031c707a4f2b0acd9344aa287e/evaluation) enthält in dieser Datei 350 Zeilen mit Bewertungen. Semantio deckt in beiden Versionen 337 davon ab. Die Auswertung zählt jede Zeile, auch umgekehrte Paare. Die Grenze 5/10 entspricht der bisherigen Auswertung des Projekts.
+
+| WordSim | v6 | v7 |
+| --- | ---: | ---: |
+| Normalmodus, verknüpft bei Bewertung ≥ 5 (189) | 119 | 148 |
+| Normalmodus, verknüpft bei Bewertung < 5 (148) | 14 | 25 |
+| Hardmode, verknüpft bei Bewertung ≥ 5 | 88 | 107 |
+| Hardmode, verknüpft bei Bewertung < 5 | 6 | 6 |
+| Normalmodus, Mittel aus Sensitivität und Spezifität | 76,8 % | 80,7 % |
+| Spearman-Korrelation | 0,693 | 0,741 |
+
+Auch bei gleicher Zahl schwächer bewerteter Verbindungen bleibt ein Vorteil. Mit höchstens 25 Verbindungen unterhalb der menschlichen Bewertung 5 erreicht v6 selbst bei nachträglich optimierter Schwelle maximal 140 der 189 höher bewerteten Paare. V7 erreicht 148 bei der regulären Spielschwelle. Die Daten und das Beispielbrett dienten der Modellauswahl und Kalibrierung. Sie sind kein unabhängiger Blindtest.
+
+SimLex-999 bewertet engere Bedeutungsähnlichkeit. Bei 981 abgedeckten Paaren steigt die Rangkorrelation von 0,487 auf 0,573. Bei einer binären Auswertung mit derselben Grenze von 5 sinkt das Mittel aus Sensitivität und Spezifität von 66,9 % auf 64,2 %. Das Spiel akzeptiert auch Gegensätze und thematische Assoziationen. Es bleiben Fehlverbindungen und Lücken, etwa „Verletzung – Notfall“.
+
+Zum Nachmessen mit Node.js 22 oder neuer aus dem Projektverzeichnis:
+
+```sh
+git clone https://github.com/nmrksic/eval-multilingual-simlex.git /tmp/semantio-eval
+git -C /tmp/semantio-eval checkout 357851b264ca5c031c707a4f2b0acd9344aa287e
+node scripts/evaluate-relatedness.mjs /tmp/semantio-eval/evaluation/ws-353/wordsim353-german.txt
+node scripts/evaluate-relatedness.mjs /tmp/semantio-eval/evaluation/simlex-german.txt
+npm test
+```
+
+## Frühere Versionen
+
 Seit dem 27.11.2026 verwenden neue und offene Runden `de-relations-v4`. Semantio verbindet die öffentlichen fastText-Vektoren mit deutschen Wörterbuchdaten. Das Matching läuft im Browser.
 
 ## Wie eine Verbindung entsteht

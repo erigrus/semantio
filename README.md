@@ -15,7 +15,9 @@ Wortkarten hängen an gedämpften Federn und stoßen einander ab. Neue Wörter p
 
 Das Netz wächst mit der Wortzahl, lässt sich mobil über den Hintergrund scrollen und pausiert außerhalb des sichtbaren Bereichs sowie in inaktiven Tabs. „Bewegung reduzieren“ im Betriebssystem schaltet die Animationen ab und ordnet die Wörter direkt an. Darstellung und Physik liegen getrennt in `word-graph.js` und `graph-physics.js`; die Bedeutungsbewertung bleibt unverändert.
 
-## Bedeutungsmodell – dieselbe öffentliche Basis wie Kontexto
+## Bedeutungsmodell
+
+Wortabgleich v7 kombiniert fastText und deutsche Wörterbuchbelege mit [ConceptNet Numberbatch 19.08](https://github.com/commonsense/conceptnet-numberbatch). Das Modell ergänzt 69.371 deutsche Begriffe mit Wissen über typische Zusammenhänge. Die vier Bit pro Koordinate halten den zusätzlichen Download bei 11,25 MB. Alle Vergleiche laufen im Browser. [Messwerte und Grenzen](MATCHING.md)
 
 [Kontexto nennt `cc.de.300.bin`](https://kontexto.de/blog/wie-funktioniert-fasttext/) von Meta fastText als Grundlage. Semantio verwendet den dazu veröffentlichten **`cc.de.300.vec.gz`-Export**: 300-dimensionale deutsche Vektoren, trainiert auf Common Crawl und Wikipedia. [Offizielle Modellbeschreibung und Download](https://fasttext.cc/docs/en/crawl-vectors.html).
 
@@ -104,6 +106,7 @@ npm run build
 ## Quellen und Lizenzen
 
 - Spielidee: [Linxicon / Trainwreck Labs](https://linxicon.com). Programmcode und Gestaltung wurden unabhängig implementiert. Bestehende Code-Lizenz: `LICENSE`.
+- ConceptNet Numberbatch 19.08 von Luminoso Technologies, Inc., bearbeitet unter **CC BY-SA 4.0**. [Quelle und Datenbau](data/numberbatch/NOTICE.md)
 - Vektoren: Meta / fastText-Autoren, *Learning Word Vectors for 157 Languages*, Grave et al., LREC 2018. **CC BY-SA 3.0**, einschließlich der bearbeiteten Vektoren. Quelle, Veränderungen, vollständige Lizenz: `data/fasttext/NOTICE.md` und `LICENSE-CC-BY-SA-3.0.txt`.
 - Wortfilter: [OpenThesaurus](https://www.openthesaurus.de), © Daniel Naber und Mitwirkende, Export 15.11.2026, bearbeitet, **CC BY-SA 4.0**. Siehe `data/OPENTHESAURUS-LICENSE.txt`.
 - Ergänzende Wortauswahl: [wordfreq](https://github.com/rspeer/wordfreq) 3.1.1, © Robyn Speer und Mitwirkende. Häufigkeitsdaten **CC BY-SA 4.0**; Paketcode Apache 2.0. Attribution der zugrunde liegenden Korpora: `data/WORDFREQ-NOTICE.md` und `WORDFREQ-LICENSE.txt`.
