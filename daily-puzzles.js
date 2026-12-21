@@ -1,4 +1,4 @@
-import {legacyDailyPair, PAIRS, usesDictionary, SCORING_VERSION} from './engine.js?v=20';
+import {legacyDailyPair, PAIRS, usesDictionary, SCORING_VERSION} from './engine.js?v=21';
 import {EXTRA_ROUTES} from './data/daily/extension.js';
 import {DAILY_ROUTES, DAILY_START} from './data/daily/catalog-v1.js';
 import {HARD_LEGACY_ROUTES} from './data/daily/hard-legacy.js';

@@ -1,5 +1,5 @@
 import {readFile} from 'node:fs/promises';
-import {loadLexicon, SCORING_VERSION, NUMBERBATCH_VERSION, DEFINITION_VERSION, SUPPLEMENT_VERSION, DICTIONARY_VERSION, HARD_LINK_THRESHOLD, LINK_THRESHOLD} from '../engine.js';
+import {loadLexicon, SCORING_VERSION, NUMBERBATCH_VERSION, VOCABULARY_VERSION, DEFINITION_VERSION, SUPPLEMENT_VERSION, DICTIONARY_VERSION, HARD_LINK_THRESHOLD, LINK_THRESHOLD} from '../engine.js';
 
 const lexicon = await loadLexicon(undefined, async path => {
   const bytes = await readFile(new URL('../'+path.split('?')[0], import.meta.url));
@@ -34,7 +34,7 @@ const shared = rows.map(([a,b,rating]) => {
 console.log({shared: shared.length, fastText: spearman(shared),
   numberbatch: spearman(shared.map(([rating,,value]) => [rating,value]))});
 
-for (const version of [DICTIONARY_VERSION,SUPPLEMENT_VERSION,DEFINITION_VERSION,NUMBERBATCH_VERSION,SCORING_VERSION]) {
+for (const version of [DICTIONARY_VERSION,SUPPLEMENT_VERSION,DEFINITION_VERSION,NUMBERBATCH_VERSION,VOCABULARY_VERSION,SCORING_VERSION]) {
   const data = rows.map(([a,b,rating])=>[lexicon.score(a,b,version),Number(rating)]).filter(([score])=>score!==null);
   const balanced = (subset,t) => [true,false].reduce((sum,label)=>{
     const group=subset.filter(([,rating])=>(rating>=5)===label);

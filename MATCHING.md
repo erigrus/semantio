@@ -1,8 +1,28 @@
 # Verbindungsstärke in Semantio
 
+## Wortabgleich v9 vom 21.12.2026
+
+Neue und offene Runden nutzen `de-relations-v9`. Bereits abgeschlossene, verbuchte Runden behalten ihren Wortabgleich. Die Schwellen bleiben bei 50,0 % und 60,0 %.
+
+* Fehlt im Numberbatch-Modell ein Wort mit „ß“, prüft Semantio die Variante mit „ss“. Beide Schreibweisen müssen in fastText einen Kosinus von mindestens 0,60 erreichen. Dieser Schritt betrifft ausschließlich die Suche nach dem ergänzenden Vektor. Er führt keine Grundformen zusammen.
+* Bei einem knapp zu schwachen Modellwert prüft Semantio, ob beide Wörter zusammen einen belegten Begriff bilden. Beide Teile müssen im selben Wörterbuchsinn vorkommen und einzeln zum zusammengesetzten Wort passen. „Fußballtor“ stützt damit die Verbindung zwischen Fußball und Tor. „Klangkörper“ reicht für eine Verbindung von Klang und Körper nicht aus.
+
+| Wortpaar | v8 | v9 |
+| --- | ---: | ---: |
+| Fußball und Tor | 25,4 % | 55,0 % |
+| Fußball und Trikot | 46,1 % | 52,9 % |
+| Fußball und Abseits | 24,5 % | 59,2 % |
+| Trikot und Sportgerät | 52,4 % | 52,4 % |
+| Straße und Verkehr | 47,0 % | 64,8 % |
+| Bank und Schalter | 44,7 % | 56,0 % |
+
+Auf den 341 auswertbaren deutschen WordSim-Paaren steigt die Zahl der erwarteten Verbindungen im Normalmodus von 152 auf 153. Die Zahl unerwarteter Verbindungen bleibt bei 25. Die Spearman-Korrelation fällt leicht von 0,743 auf 0,741. Auf 986 deutschen SimLex-Paaren kommen zwei Verbindungen unterhalb der menschlichen Bewertung 5 hinzu, „Tiefe und Ausmaß“ sowie „genießen und unterhalten“. Die Verbesserung betrifft vor allem bestimmte Schreibweisen und Mehrdeutigkeiten. Ein allgemeiner Qualitätsgewinn über alle Wortpaare lässt sich daraus nicht ableiten.
+
+Der Katalog bleibt auf dem Stand seiner Erzeugung unter v8. Bei 87 der 6.144 zusätzlichen Rätsel bietet v9 im Normalmodus einen kürzeren Weg innerhalb der vorgegebenen Kette. Hinweise überspringen verzichtbare Schritte. Die Referenz für die Punkteberechnung bleibt auf v5 festgelegt.
+
 ## Wortschatz v8 vom 14.12.2026
 
-Neue und offene Spiele nutzen `de-relations-v8`. Die Schwellen und die Berechnung aus v7 bleiben erhalten. Abgeschlossene Runden behalten ihre gespeicherte Regelversion. Die Erweiterung fügt 58.133 Wörter mit eigenen fastText-Vektoren und 98.276 Wörterbuchbeziehungen hinzu. 40.597 der neuen Wörter haben zusätzlich einen Numberbatch-Vektor. Alle 69.371 bisherigen Numberbatch-Vektoren und ihre Kalibrierung sind unverändert.
+Mit `de-relations-v8` wurde der Wortschatz erweitert. Die Schwellen und die Berechnung aus v7 bleiben erhalten. Abgeschlossene Runden behalten ihre gespeicherte Regelversion. Die Erweiterung fügt 58.133 Wörter mit eigenen fastText-Vektoren und 98.276 Wörterbuchbeziehungen hinzu. 40.597 der neuen Wörter haben zusätzlich einen Numberbatch-Vektor. Alle 69.371 bisherigen Numberbatch-Vektoren und ihre Kalibrierung sind unverändert.
 
 | Umfang nach Prüfung mit der Spiel-Engine | v7 | v8 |
 | --- | ---: | ---: |
