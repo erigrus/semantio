@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {Lexicon,MODEL_VERSION,SCORING_VERSION,NUMBERBATCH_VERSION,DEFINITION_VERSION,SUPPLEMENT_VERSION,PREVIOUS_SCORING_VERSION,LEGACY_SCORING_VERSION,LINK_THRESHOLD,HARD_LINK_THRESHOLD,PREVIOUS_HARD_LINK_THRESHOLD,HARD_ATTEMPT_LIMIT,normalize,links,boardPath,averagePathStrength,puzzlePoints,puzzleReference,referencePuzzlePoints,formatPuzzlePoints,PAIRS,legacyDailyPair,dateKey,formatScore,loadLexicon} from '../engine.js';
+import {Lexicon,MODEL_VERSION,SCORING_VERSION,VOCABULARY_VERSION,POINTS_VERSION,NUMBERBATCH_VERSION,DEFINITION_VERSION,SUPPLEMENT_VERSION,PREVIOUS_SCORING_VERSION,LEGACY_SCORING_VERSION,LINK_THRESHOLD,HARD_LINK_THRESHOLD,PREVIOUS_HARD_LINK_THRESHOLD,HARD_ATTEMPT_LIMIT,normalize,links,boardPath,averagePathStrength,puzzlePoints,puzzleReference,referencePuzzlePoints,formatPuzzlePoints,PAIRS,legacyDailyPair,dateKey,formatScore,loadLexicon} from '../engine.js';
 import {ARCHIVE_START, DAILY_COUNT, unplayedDaily, dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from '../daily-puzzles.js';
 import {EXTRA_ROUTES} from '../data/daily/extension.js';
 import {DAILY_ROUTES, DAILY_START, MAX_ENDPOINT_SIMILARITY} from '../data/daily/catalog-v1.js';
@@ -72,6 +72,36 @@ test('Numberbatch recovers missing links on the 14 December board without changi
  for (const [a,b] of [['Saft','Krankenhaus'],['Arbeit','Operation'],['Gift','Skalpell'],['Schnitt','Beruf']]) {
   assert.ok(lexicon.score(a,b) < LINK_THRESHOLD, a + '/' + b);
  }
+});
+
+test('Football associations use German spelling variants and verified compounds only in v9', () => {
+ assert.deepEqual(dailyPair('2026-12-21'), ['fußball', 'möbel']);
+ assert.equal(SCORING_VERSION, 'de-relations-v9');
+ for (const word of ['Tor', 'Trikot', 'Abseits', 'Spiel', 'Sportgerät']) {
+  const prior = lexicon.score('Fußball', word, VOCABULARY_VERSION);
+  const updated = lexicon.relation('Fußball', word);
+  assert.ok(prior < LINK_THRESHOLD && updated.score >= LINK_THRESHOLD, word);
+  assert.deepEqual(lexicon.relation(word, 'Fußball'), updated);
+  assert.equal(lexicon.score('Fußball', word, VOCABULARY_VERSION), prior);
+ }
+ assert.equal(lexicon.relation('Fußball', 'Tor').reason, 'compoundSense');
+ assert.equal(lexicon.relation('Fußball', 'Trikot').reason, 'numberbatch');
+ assert.ok(lexicon.score('Trikot', 'Sportgerät') >= LINK_THRESHOLD);
+ assert.equal(lexicon.canonical('Wasserpumpen', VOCABULARY_VERSION), 'wasserpumpe');
+ assert.equal(lexicon.numberbatch.graphKey('fußball', lexicon), 'fussball');
+ assert.equal(lexicon.numberbatch.graphKey('buße', lexicon), 'buße');
+ for (const [a,b] of [['Fußball','Möbel'], ['Fußball','Tür'], ['Fußball','Tisch'], ['Klang','Körper'], ['Tennis','Tor']]) {
+  assert.ok(lexicon.score(a,b) < LINK_THRESHOLD, a + '/' + b);
+ }
+});
+
+test('Spelling and compound evidence generalize beyond sports', () => {
+ for (const [a,b] of [['Straße','Verkehr'], ['Spaß','witzig'], ['Bank','Schalter']]) {
+  assert.ok(lexicon.score(a,b,VOCABULARY_VERSION) < LINK_THRESHOLD);
+  assert.ok(lexicon.score(a,b) >= LINK_THRESHOLD, a + '/' + b);
+ }
+ assert.equal(lexicon.relation('Bank','Schalter').reason, 'compoundSense');
+ assert.notEqual(lexicon.canonical('Maße'), lexicon.canonical('Masse'));
 });
 
 test('Numberbatch supports different senses without transferring arbitrary synonym contexts', () => {
@@ -226,20 +256,32 @@ test('Legacy scores remain reproducible', () => {
 test('The reported Englisch–Fuß results can be compared on the same scale', () => {
  const reference = puzzleReference(dailyRoute('2026-12-10'), lexicon, SUPPLEMENT_VERSION, LINK_THRESHOLD);
  assert.equal(reference.intermediateWords, 3);
- assert.equal(referencePuzzlePoints(3, 9, .679, reference), 9_641);
- assert.equal(referencePuzzlePoints(4, 14, .623, reference), 9_218);
+ assert.equal(referencePuzzlePoints(3, 9, .679, reference, 3), 9_641);
+ assert.equal(referencePuzzlePoints(4, 14, .623, reference, 3), 9_218);
  assert.equal(formatPuzzlePoints(9_641), '9.641');
+});
+
+test('Shorter football solutions outweigh five extra attempts in v4, while v3 stays reproducible', () => {
+ const ref = puzzleReference(dailyRoute('2026-12-21'), lexicon, SUPPLEMENT_VERSION, LINK_THRESHOLD);
+ assert.equal(POINTS_VERSION, 4);
+ assert.equal(ref.intermediateWords, 2);
+ assert.equal(referencePuzzlePoints(2, 8, ref.strength, ref, 3), referencePuzzlePoints(4, 4, ref.strength, ref, 3));
+ assert.equal(referencePuzzlePoints(2, 8, ref.strength, ref), 9850);
+ assert.equal(referencePuzzlePoints(3, 3, ref.strength, ref), 9825);
+ assert.equal(referencePuzzlePoints(4, 4, ref.strength, ref), 9650);
+ assert.ok(referencePuzzlePoints(2, 8, LINK_THRESHOLD, ref) > referencePuzzlePoints(3, 3, 1, ref));
+ assert.ok(referencePuzzlePoints(3, 3, LINK_THRESHOLD, ref) > referencePuzzlePoints(2, 10, 1, ref));
 });
 
 test('Strength breaks efficiency ties and cannot reverse the ranking across tiers', () => {
  const reference = {intermediateWords: 3, strength: .627};
  assert.equal(referencePuzzlePoints(3, 3, .627, reference), 10_000);
- assert.equal(referencePuzzlePoints(2, 5, .627, reference), 10_000);
+ assert.equal(referencePuzzlePoints(2, 9, .627, reference), 10_000);
  assert.ok(referencePuzzlePoints(3, 3, .8, reference) > 10_000);
  assert.ok(referencePuzzlePoints(3, 3, .55, reference) < 10_000);
  assert.ok(referencePuzzlePoints(2, 2, .5, reference) > referencePuzzlePoints(2, 3, .8, reference));
- assert.equal(referencePuzzlePoints(4, 6, .6, reference), referencePuzzlePoints(3, 8, .6, reference));
- assert.ok(referencePuzzlePoints(4, 6, .8, reference) > referencePuzzlePoints(3, 8, .6, reference));
+ assert.equal(referencePuzzlePoints(4, 6, .6, reference), referencePuzzlePoints(3, 12, .6, reference));
+ assert.ok(referencePuzzlePoints(4, 6, .8, reference) > referencePuzzlePoints(3, 12, .6, reference));
  for (let attempts = 1; attempts <= 48; attempts++) {
   for (let intermediateWords = 1; intermediateWords <= attempts; intermediateWords++) {
    const points = referencePuzzlePoints(intermediateWords, attempts, LINK_THRESHOLD, reference);
@@ -380,7 +422,13 @@ test('Generated daily catalog uses unique, distant pairs with playable solutions
    assertPuzzleRoute(route, a, b, HARD_LINK_THRESHOLD, HARD_ATTEMPT_LIMIT, SUPPLEMENT_VERSION);
    assertPuzzleRoute(route, a, b, HARD_LINK_THRESHOLD, HARD_ATTEMPT_LIMIT);
    const board = [a, b, ...route.slice(1,-1)];
-   assert.equal(boardPath(board, links(board,lexicon)).length, route.length, key);
+   // The schedule was built without shortcuts under v8. Newer rules
+   // may shorten a solution, but hints must skip any redundant words.
+   assert.equal(boardPath(board, links(board,lexicon,VOCABULARY_VERSION)).length, route.length, key);
+   const hint = puzzleReference(route, lexicon, SCORING_VERSION, LINK_THRESHOLD);
+   assert.ok(hint && hint.route.length <= route.length, key);
+   const hintBoard = [a,b,...hint.route.slice(1,-1)];
+   assert.equal(boardPath(hintBoard, links(hintBoard,lexicon)).length, hint.route.length, key);
    continue;
   }
   for (let i = 1; i < route.length; i++) {

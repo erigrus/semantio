@@ -17,7 +17,7 @@ Das Netz wächst mit der Wortzahl, lässt sich mobil über den Hintergrund scrol
 
 ## Bedeutungsmodell
 
-Wortabgleich v8 kombiniert fastText und deutsche Wörterbuchbelege mit [ConceptNet Numberbatch 19.08](https://github.com/commonsense/conceptnet-numberbatch). Das Modell ergänzt 109.968 deutsche Begriffe mit Wissen über typische Zusammenhänge. Die vier Bit pro Koordinate halten den zusätzlichen Download bei 17,9 MB. Alle Vergleiche laufen im Browser. [Messwerte und Grenzen](MATCHING.md)
+Wortabgleich v9 kombiniert fastText und deutsche Wörterbuchbelege mit [ConceptNet Numberbatch 19.08](https://github.com/commonsense/conceptnet-numberbatch). Das Modell ergänzt 109.968 deutsche Begriffe mit Wissen über typische Zusammenhänge. Die vier Bit pro Koordinate halten den zusätzlichen Download bei 17,9 MB. Alle Vergleiche laufen im Browser. [Messwerte und Grenzen](MATCHING.md)
 
 [Kontexto nennt `cc.de.300.bin`](https://kontexto.de/blog/wie-funktioniert-fasttext/) von Meta fastText als Grundlage. Semantio verwendet den dazu veröffentlichten **`cc.de.300.vec.gz`-Export**: 300-dimensionale deutsche Vektoren, trainiert auf Common Crawl und Wikipedia. [Offizielle Modellbeschreibung und Download](https://fasttext.cc/docs/en/crawl-vectors.html).
 
@@ -55,9 +55,9 @@ Die früheren Daten bleiben getrennt in `catalog-v1.js`, `routes-v4.js` und den 
 
 ### Punktewertung
 
-Wertung 3 verrechnet Zwischenwörter, Versuche und Verbindungsstärke zu einer Punktzahl. Der veröffentlichte Referenzweg ist 10.000 Punkte wert. Ein gespartes Zwischenwort bringt 120 Punkte und ein gesparter Versuch 60 Punkte. Die Verbindungsstärke macht bis zu 59 Punkte Unterschied aus. Bessere Ergebnisse können über 10.000 liegen. Gleiche Punkte bedeuten Gleichstand. Ungelöste Runden erhalten 0 Punkte.
+Punkteformel v4 gibt dem kürzesten Weg mehr Gewicht. Gegenüber dem Referenzweg mit 10.000 Punkten zählt jedes eingesparte Zwischenwort 150 Punkte und jeder eingesparte Versuch 25 Punkte. Für zusätzliche Wörter und Versuche werden dieselben Beträge abgezogen. Ein Zwischenwort entspricht sechs Versuchen. Die durchschnittliche Verbindungsstärke des Lösungswegs entscheidet bei gleicher Effizienz und kann höchstens 24 Punkte Unterschied ausmachen. Ungelöste Runden erhalten 0 Punkte.
 
-Beim Öffnen werden gespeicherte Tagesrätsel ab dem 29.11.2026 und Übungsrunden mit Wertung 2 nach der neuen Punkteskala gewertet. Neue Übungsrunden nutzen ebenfalls Wertung 3. Geteilte Ergebnisse zeigen die Punktzahl, die Zahl der Zwischenwörter im kürzesten Weg und die Anzahl der Versuche. Die Versionsangaben zur Punkteformel und zum Wortabgleich zeigen, nach welchen Regeln eine Runde gespielt wurde.
+Neue und offene Runden mit Referenzwertung verwenden v4. Bereits verbuchte Ergebnisse mit v3 behalten die alten Gewichte von 120 und 60 Punkten sowie den bisherigen Wortabgleich. Für frühe Archivtage ohne Referenzwertung gilt weiter v1. Beim Teilen eines Siegs erscheint die mittlere Stärke des gewerteten Wegs mit einer Nachkommastelle, auch wenn der Weg selbst ausgeblendet ist. Für einen fairen Vergleich sollten Rätsel, Modus, Hinweisstatus und beide Versionsnummern übereinstimmen.
 
 ## Spielstände und Umbenennung
 

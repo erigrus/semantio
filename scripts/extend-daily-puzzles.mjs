@@ -1,6 +1,6 @@
 // Append to the published catalog without regenerating its dates or references.
 import {readFile, writeFile} from 'node:fs/promises';
-import {HARD_LINK_THRESHOLD, LINK_THRESHOLD, SUPPLEMENT_VERSION, loadLexicon, normalize, PAIRS} from '../engine.js';
+import {HARD_LINK_THRESHOLD, LINK_THRESHOLD, SUPPLEMENT_VERSION, VOCABULARY_VERSION, loadLexicon, normalize, PAIRS} from '../engine.js';
 import {DAILY_ROUTES, MAX_ENDPOINT_SIMILARITY} from '../data/daily/catalog-v1.js';
 
 const root = new URL('../', import.meta.url);
@@ -14,13 +14,13 @@ const nouns = await readFile(new URL('data/daily/nouns.txt',root),'utf8');
 const vocabulary = (terms + ' ' + nouns).trim().split(/\s+/);
 const endpoints = new Set(vocabulary.filter(w => /^[A-ZÄÖÜ][a-zäöüß]{2,17}$/.test(w)).map(normalize));
 const words = [...new Set(vocabulary.map(normalize))].filter(w =>
-  lexicon.has(w,SUPPLEMENT_VERSION) && lexicon.canonical(w) === w);
+  lexicon.has(w,SUPPLEMENT_VERSION) && lexicon.canonical(w, VOCABULARY_VERSION) === w);
 const neighbors = words.map(()=>[]);
 const close = words.map(()=>new Set());
 const distant = words.map(()=>new Set());
 for (let i=0; i<words.length; i++) {
   for (let j=i+1; j<words.length; j++) {
-    const score = lexicon.score(words[i],words[j]);
+    const score = lexicon.score(words[i],words[j],VOCABULARY_VERSION);
     if (score === null) continue;
     if (score < MAX_ENDPOINT_SIMILARITY) distant[i].add(j);
     if (score < LINK_THRESHOLD) continue;

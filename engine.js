@@ -1,16 +1,18 @@
 import {NUMBERBATCH} from './data/numberbatch/manifest.js?v=8';
 import {VOCABULARY} from './data/fasttext/vocabulary-v8.js';
 import {SUPPLEMENT} from './data/fasttext/supplement-v5.js';
-import {chooseEvidence, contextualEvidence, lexicalEvidence, pairKey, DefinitionEvidence, Numberbatch} from './semantic-matching.js?v=4';
+import {chooseEvidence, contextualEvidence, lexicalEvidence, pairKey, DefinitionEvidence, Numberbatch} from './semantic-matching.js?v=5';
 
 export const normalize = word => word.trim().toLocaleLowerCase('de-DE').normalize('NFC');
 export const MODEL_VERSION = 'fasttext-de-abtt3-v1';
-export const SCORING_VERSION = 'de-relations-v8';
+export const SCORING_VERSION = 'de-relations-v9';
+export const VOCABULARY_VERSION = 'de-relations-v8';
 export const NUMBERBATCH_VERSION = 'de-relations-v7';
 export const DEFINITION_VERSION = 'de-relations-v6';
 export const SUPPLEMENT_VERSION = 'de-relations-v5';
 export const DICTIONARY_VERSION = 'de-relations-v4';
-const usesNumberbatch = version => version === SCORING_VERSION || version === NUMBERBATCH_VERSION;
+const usesVocabulary = version => version === SCORING_VERSION || version === VOCABULARY_VERSION;
+const usesNumberbatch = version => usesVocabulary(version) || version === NUMBERBATCH_VERSION;
 const usesDefinitions = version => usesNumberbatch(version) || version === DEFINITION_VERSION;
 const usesSupplement = version => usesDefinitions(version) || version === SUPPLEMENT_VERSION;
 export const usesDictionary = version => usesSupplement(version) || version === DICTIONARY_VERSION;
@@ -25,9 +27,13 @@ const MIN_BASE_COSINE = .21;
 const MIN_CONTEXT_COSINE = .25;
 export const REFERENCE_PUZZLE_POINTS = 10_000;
 export const POINTS_PER_WORD = 100;
-export const POINTS_PER_INTERMEDIATE = 120;
-export const POINTS_PER_ATTEMPT = 60;
-export const MAX_SIMILARITY_BONUS = POINTS_PER_ATTEMPT - 1;
+export const POINTS_VERSION = 4;
+const weightsV3 = {intermediate: 120, attempt: 60};
+const weightsV4 = {intermediate: 150, attempt: 25};
+export function referenceWeights(version = POINTS_VERSION) {
+  const {intermediate, attempt} = version === 3 ? weightsV3 : weightsV4;
+  return {intermediate, attempt, maxBonus: attempt - 1};
+}
 
 export function puzzlePoints(intermediateWords, attempts, averageStrength) {
   const efficiencyPoints = REFERENCE_PUZZLE_POINTS - (intermediateWords + attempts) * POINTS_PER_WORD;
@@ -35,20 +41,16 @@ export function puzzlePoints(intermediateWords, attempts, averageStrength) {
   return Math.min(REFERENCE_PUZZLE_POINTS, efficiencyPoints + bonus);
 }
 
-function puzzleEfficiency(intermediateWords, attempts) {
-  return intermediateWords * POINTS_PER_INTERMEDIATE + attempts * POINTS_PER_ATTEMPT;
-}
-
-function strengthBonus(strength) {
+function strengthBonus(strength, maxBonus) {
   const displayedStrength = Math.round(strength * 1000);
-  return Math.round(displayedStrength * MAX_SIMILARITY_BONUS / 1000);
+  return Math.round(displayedStrength * maxBonus / 1000);
 }
 
-export function referencePuzzlePoints(intermediateWords, attempts, averageStrength, reference) {
-  const cost = puzzleEfficiency(intermediateWords, attempts);
-  const referenceCost = puzzleEfficiency(reference.intermediateWords, reference.intermediateWords);
-  return REFERENCE_PUZZLE_POINTS + referenceCost - cost
-    + strengthBonus(averageStrength) - strengthBonus(reference.strength);
+export function referencePuzzlePoints(intermediateWords, attempts, averageStrength, reference, version = POINTS_VERSION) {
+  const {intermediate, attempt, maxBonus} = referenceWeights(version);
+  const target = reference.intermediateWords;
+  return REFERENCE_PUZZLE_POINTS + (target - intermediateWords) * intermediate + (target - attempts) * attempt
+    + strengthBonus(averageStrength, maxBonus) - strengthBonus(reference.strength, maxBonus);
 }
 
 const percent = new Intl.NumberFormat('de-DE', {minimumFractionDigits: 1, maximumFractionDigits: 1});
@@ -138,13 +140,13 @@ export class Lexicon {
     if (!usesSupplement(version)) return false;
     const concept = this.canonical(token,version);
     const id = this.extra.get(concept);
-    if (id !== undefined) return id < this.expansionStart || version === SCORING_VERSION;
-    return version === SCORING_VERSION && Object.hasOwn(this.additionalForms, token)
+    if (id !== undefined) return id < this.expansionStart || usesVocabulary(version);
+    return usesVocabulary(version) && Object.hasOwn(this.additionalForms, token)
       && (this.resolve(concept) !== undefined || this.direct.has(concept));
   }
   canonical(word, version=SCORING_VERSION) {
     let token = normalize(word);
-    if (version === SCORING_VERSION && Object.hasOwn(this.additionalForms, token)) {
+    if (usesVocabulary(version) && Object.hasOwn(this.additionalForms, token)) {
       token = this.additionalForms[token];
     }
     if (usesDictionary(version)) {
@@ -220,7 +222,7 @@ export class Lexicon {
       if (definition) evidence = definition;
     }
     if (usesNumberbatch(version) && this.numberbatch && (evidence.reason === 'weak' || evidence.reason === 'context')) {
-      const graph = this.numberbatch.relation(nameA, nameB, cosine, this);
+      const graph = this.numberbatch.relation(nameA, nameB, cosine, this, version === SCORING_VERSION);
       if (graph && graph.score > evidence.score) evidence = graph;
     }
     const result=current && cosine===null && evidence.score===0

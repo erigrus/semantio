@@ -194,18 +194,47 @@ export class Numberbatch {
     return best >= MIN_CONTEXT_CUTOFF ? {score: Math.min(.59, .5 + .8 * (best - .25)), reason: 'sense', label: 'Kontext eines Synonyms'} : null;
   }
 
-  relation(a, b, context, lexicon) {
-    const similarity = this.cosine(a, b);
+  // Numberbatch uses ss for ß. Only borrow the graph vector when the
+  // German text vectors agree. The two words remain distinct in the game.
+  graphKey(word, lexicon) {
+    if (!word.includes('ß') || this.index.has(word)) return word;
+    const variant = word.replaceAll('ß', 'ss');
+    return this.index.has(variant) && lexicon.cosine(word, variant) >= .60 ? variant : word;
+  }
+
+  // A compound alone is ambiguous (e.g. Klangkörper). Check both parts
+  // against the same dictionary sense and their own usage in German.
+  compoundEvidence(a, b, lexicon) {
+    for (const word of [a + b, b + a]) {
+      const parts = lexicon.components.get(word);
+      if (!parts?.includes(a) || !parts.includes(b)) continue;
+      const similarity = Math.min(lexicon.cosine(a, word), lexicon.cosine(b, word));
+      if (similarity < .30) continue;
+      const senses = lexicon.definitions.profiles(word);
+      if (senses.some(p => p.explicit.includes(a) && p.explicit.includes(b))) {
+        const title = word[0].toLocaleUpperCase('de-DE') + word.slice(1);
+        return {score: Math.min(.59, .50 + .15 * similarity), reason: 'compoundSense', label: `Wörterbuchbeleg „${title}“`};
+      }
+    }
+    return null;
+  }
+
+  relation(a, b, context, lexicon, useVariants = false) {
+    const x = useVariants ? this.graphKey(a, lexicon) : a;
+    const y = useVariants ? this.graphKey(b, lexicon) : b;
+    const similarity = this.cosine(x, y);
     if (similarity === null || similarity < .15 || context === null) return null;
     // Guard against translations/false friends with incompatible German usage.
     if (similarity - context > .55) return null;
-    const density = this.localDensity(a, b);
+    const density = this.localDensity(x, y);
     const cutoff = .25 + .5 * (density - .28);
     const combined = .7 * similarity + .3 * context;
     const score = context < .10 ? 0 : combined < cutoff
       ? .5 * combined / cutoff : Math.min(.82, .5 + .8 * (combined - cutoff));
     const graph = {score, reason: 'numberbatch', label: 'ConceptNet und Kontext'};
     if (similarity < Math.max(.20, density - .08) || score >= .5) return graph;
-    return chooseEvidence(graph, this.senseEvidence(a, b, similarity, context, lexicon));
+    const compound = useVariants && score >= .40 && similarity >= .25 && context >= .12
+      ? this.compoundEvidence(a, b, lexicon) : null;
+    return chooseEvidence(graph, this.senseEvidence(a, b, similarity, context, lexicon), compound);
   }
 }
