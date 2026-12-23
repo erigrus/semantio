@@ -6,6 +6,7 @@ const bonus = '037125639474'; // Display verbatim, including the leading zero.
 
 const christmas = {
   label: 'WEIHNACHTSSPECIAL',
+  greeting: 'Frohes Fest, ihr Fische!',
   // The added word Brathering has no vector in the usual v5 reference model.
   referenceVersion: 'de-relations-v9',
   route: [start, 'fischgericht', 'soße', end],
@@ -73,8 +74,8 @@ export function showEncore() {
           </g>
         </svg>
       </div>
-      <h2 id="encore-title">Frohe Fischten!</h2>
-      <p>${name} hat alles gegeben.<br>Jetzt ist die Sahne geschlagen.</p>
+      <h2 id="encore-title">${christmas.greeting}</h2>
+      <p>Bleibt knusprig.</p>
       <strong>${bonus} Punkte</strong>
       <button type="button" autofocus>Zum Ergebnis</button>
     </div>`;

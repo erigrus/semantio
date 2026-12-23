@@ -69,6 +69,7 @@ dialog.encore::backdrop {background: rgb(3 28 24 / 82%); backdrop-filter: blur(5
 .gig-fish img {display: block; width: 100%; transform: rotate(-7deg)}
 .gig-fish svg {position: absolute; width: 33%; right: 3%; top: -9%; transform: rotate(12deg)}
 .gig h2 {
+  text-wrap: balance;
   font: 900 clamp(26px, 8vw, 40px)/1.12 McLaren,system-ui,sans-serif;
   letter-spacing: -.045em; color: #bf2c20; margin: 8px 0;
 }
