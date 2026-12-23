@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {Lexicon,MODEL_VERSION,SCORING_VERSION,VOCABULARY_VERSION,POINTS_VERSION,NUMBERBATCH_VERSION,DEFINITION_VERSION,SUPPLEMENT_VERSION,PREVIOUS_SCORING_VERSION,LEGACY_SCORING_VERSION,LINK_THRESHOLD,HARD_LINK_THRESHOLD,PREVIOUS_HARD_LINK_THRESHOLD,HARD_ATTEMPT_LIMIT,normalize,links,boardPath,averagePathStrength,puzzlePoints,puzzleReference,referencePuzzlePoints,formatPuzzlePoints,PAIRS,legacyDailyPair,dateKey,formatScore,loadLexicon} from '../engine.js';
 import {ARCHIVE_START, DAILY_COUNT, unplayedDaily, dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from '../daily-puzzles.js';
+import {specialFor} from '../christmas.js';
 import {EXTRA_ROUTES} from '../data/daily/extension.js';
 import {DAILY_ROUTES, DAILY_START, MAX_ENDPOINT_SIMILARITY} from '../data/daily/catalog-v1.js';
 const manifest=JSON.parse(readFileSync(new URL('../data/fasttext/manifest.json',import.meta.url)));
@@ -297,10 +298,13 @@ test('Every published daily and practice reference earns at least 10,000 points 
   const threshold = hard ? HARD_LINK_THRESHOLD : LINK_THRESHOLD;
   const limit = hard ? HARD_ATTEMPT_LIMIT : 48;
   const start = Date.parse(DAILY_START + 'T00:00:00Z');
-  const daily = Array.from({length: DAILY_COUNT}, (_, i) => dailyRoute(new Date(start + i * 86_400_000).toISOString().slice(0, 10), hard));
-  const practice = PAIRS.map(([a, b]) => practiceRoute(a, b, hard));
-  for (const route of [...daily, ...practice]) {
-   const reference = puzzleReference(route, lexicon, SUPPLEMENT_VERSION, threshold);
+  const daily = Array.from({length: DAILY_COUNT}, (_, i) => {
+   const date = new Date(start + i * 86_400_000).toISOString().slice(0, 10);
+   return {route: dailyRoute(date, hard), version: specialFor(date)?.referenceVersion ?? SUPPLEMENT_VERSION};
+  });
+  const practice = PAIRS.map(([a, b]) => ({route: practiceRoute(a, b, hard), version: SUPPLEMENT_VERSION}));
+  for (const {route, version} of [...daily, ...practice]) {
+   const reference = puzzleReference(route, lexicon, version, threshold);
    assert.ok(reference, route.join(' → '));
    assert.equal(referencePuzzlePoints(
     reference.intermediateWords, reference.intermediateWords, reference.strength, reference,
@@ -446,7 +450,7 @@ test('Daily schedule preserves archive dates and advances through the generated 
  assert.equal(dailyRoute(dayKey(-1), true), null);
  assert.deepEqual(dailyPair(dayKey(-1)), legacyDailyPair(dayKey(-1)));
  for (let i = 0; i < DAILY_ROUTES.length; i++) {
-  const route = DAILY_ROUTES[i];
+  const route = dayKey(i) === '2026-12-24' ? specialFor(dayKey(i)).route : DAILY_ROUTES[i];
   assert.deepEqual(dailyRoute(dayKey(i), false, PREVIOUS_SCORING_VERSION), route);
   assert.deepEqual(dailyPair(dayKey(i)), [route[0], route.at(-1)]);
   assertPuzzleRoute(dailyRoute(dayKey(i)), route[0], route.at(-1), LINK_THRESHOLD, 48);
@@ -468,6 +472,52 @@ test('Daily schedule preserves archive dates and advances through the generated 
  assert.equal(archived.size, 2192);
  assert.deepEqual(dailyRoute(dayKey(DAILY_COUNT)), dailyRoute(dayKey(0)));
  assert.deepEqual(dailyRoute(dayKey(DAILY_COUNT), true), dailyRoute(dayKey(0), true));
+});
+
+test('Christmas Eve overrides one calendar date, with ordinary solutions in both modes', () => {
+ const date = '2026-12-24';
+ assert.deepEqual(dailyPair(date), ['brathering', 'sahne']);
+ assert.deepEqual(dailyPair('2026-12-23'), ['schiff', 'telefon']);
+ assert.deepEqual(dailyPair('2026-12-25'), ['angst', 'urlaub']);
+ for (const other of [null, '2026-12-23', '2026-12-25', '2027-12-24']) assert.equal(specialFor(other), null);
+ const puzzle = specialFor(date);
+ const model = puzzle.lexicon(lexicon);
+ for (const hard of [false, true]) {
+  const threshold = hard ? HARD_LINK_THRESHOLD : LINK_THRESHOLD;
+  const route = dailyRoute(date, hard);
+  assert.ok(route.every(word => lexicon.has(word)));
+  const reference = puzzleReference(route, model, puzzle.referenceVersion, threshold);
+  assert.ok(reference);
+  assert.equal(puzzle.prize(reference.route), null);
+  assert.equal(boardPath(dailyPair(date), links(dailyPair(date), model, SCORING_VERSION, threshold)).length, 0);
+ }
+});
+
+test('The secret phrase forms one perfect bridge, preserving the literal prize on reload', () => {
+ const date = '2026-12-24';
+ const puzzle = specialFor(date);
+ const model = puzzle.lexicon(lexicon);
+ const guess = puzzle.guess('  BRATHERING   insane ');
+ assert.equal(guess, 'Brathering Insane');
+ assert.equal(puzzle.guess('Brathering'), null);
+ assert.equal(puzzle.guess('Brathering Insane!'), null);
+ assert.equal(puzzle.guess('ein anderes'), null);
+ assert.ok(model.has(guess) && !lexicon.has(guess));
+ assert.equal(model.score(guess, 'wald'), null);
+ assert.equal(model.score('hering', 'sahne'), lexicon.score('hering','sahne'));
+ for (const threshold of [LINK_THRESHOLD, HARD_LINK_THRESHOLD]) {
+  for (const previous of [[], ['wald']]) {
+   const words = [...dailyPair(date), ...previous, guess];
+   const restored = JSON.parse(JSON.stringify(words));
+   assert.ok(restored.every(word => model.has(word)));
+   const edges = links(restored, model, SCORING_VERSION, threshold);
+   const path = boardPath(restored, edges);
+   assert.deepEqual(path, [0, words.length - 1, 1]);
+   assert.equal(averagePathStrength(path, edges), 1);
+   assert.equal(puzzle.prize(path.map(i => restored[i])), '037125639474');
+  }
+ }
+ assert.equal(puzzle.prize(['brathering', 'soße', 'sahne']), null);
 });
 
 test('Unplayed archive dates skip today, past saves and the repeating practice interval', () => {

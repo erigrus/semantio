@@ -1,10 +1,11 @@
 import {loadLexicon, MODEL_VERSION, usesDictionary, SCORING_VERSION, SUPPLEMENT_VERSION, LEGACY_SCORING_VERSION, LINK_THRESHOLD, HARD_LINK_THRESHOLD, PREVIOUS_HARD_LINK_THRESHOLD, HARD_ATTEMPT_LIMIT, REFERENCE_PUZZLE_POINTS, POINTS_PER_WORD, POINTS_VERSION, referenceWeights, puzzlePoints, puzzleReference, referencePuzzlePoints, averagePathStrength, formatPuzzlePoints, formatScore, normalize, links, boardPath, dateKey, PAIRS} from './engine.js?v=21';
-import {ARCHIVE_START, extendedDaily, unplayedDaily, dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from './daily-puzzles.js?v=11';
+import {ARCHIVE_START, extendedDaily, unplayedDaily, dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from './daily-puzzles.js?v=12';
+import {specialFor, showEncore} from './christmas.js?v=1';
 import {WordGraph} from './word-graph.js?v=4';
 import {STORAGE_PREFIX,migrateStorage,readStorage,writeStorage} from './storage.js?v=5';
 const $=id=>document.getElementById(id);
 const REFERENCE_POINTS_START = '2026-11-29';
-let lexicon, state, mode='daily', selected=null, edges=[], winning=[], saveAvailable=true;
+let baseLexicon, lexicon, special, state, mode='daily', selected=null, edges=[], winning=[], saveAvailable=true;
 let scoreReference = null;
 migrateStorage();
 const read=readStorage;
@@ -28,6 +29,9 @@ function fresh(pair){return {words:[...pair],rulesVersion:SCORING_VERSION,finish
 function validState(value,pair){return value&&Array.isArray(value.words)&&value.words.length>=2&&value.words.length<=attemptLimit()+2&&value.words.every(w=>typeof w==='string'&&lexicon.has(w))&&new Set(value.words).size===value.words.length&&(!pair||(value.words[0]===pair[0]&&value.words[1]===pair[1]));}
 function start(nextMode,newGame=false){
  mode=nextMode;selected=null;
+ document.querySelector('dialog.encore')?.close();
+ special = mode === 'daily' ? specialFor(activeDate) : null;
+ lexicon = special ? special.lexicon(baseLexicon) : baseLexicon;
  const pair=mode==='daily'?dailyPair(activeDate):PAIRS[Math.floor(Math.random()*PAIRS.length)];
  const previous=read(roundKey(),null);
  const restoring = !newGame && validState(previous,mode==='daily'?pair:null);
@@ -48,14 +52,15 @@ function start(nextMode,newGame=false){
    : HARD_LINK_THRESHOLD;
  }
  // Use one published reference even for rounds solved with older matching.
+ const referenceRules = special?.referenceVersion ?? SUPPLEMENT_VERSION;
  scoreReference = usesReferencePoints()
-  ? puzzleReference(solutionRoute(SUPPLEMENT_VERSION), lexicon, SUPPLEMENT_VERSION, currentThreshold())
+  ? puzzleReference(solutionRoute(referenceRules), lexicon, referenceRules, currentThreshold())
   : null;
  if (usesReferencePoints() && !scoreReference) throw new Error('Ungültiger Referenzweg');
  wordGraph.reset();
  $('daily').classList.toggle('active',mode==='daily');$('practice').classList.toggle('active',mode==='practice');
  $('difficulty').setAttribute('aria-pressed', String(hardMode));
- const puzzleLabel=mode==='daily'?'TAGESRÄTSEL':'ÜBUNGSMODUS';
+ const puzzleLabel = special?.label ?? (mode === 'daily' ? 'TAGESRÄTSEL' : 'ÜBUNGSMODUS');
  $('puzzle-label').textContent=hardMode?`${puzzleLabel} · HARDMODE`:puzzleLabel;
  $('word-count-label').textContent=hardMode?'Versuche':'Wörter auf dem Brett';
  $('selection-title').textContent='So geht’s';
@@ -103,15 +108,18 @@ function render(){
 function solutionResult() {
  const attempts = state.words.length - 2;
  const attemptsLabel = `${attempts} ${attempts === 1 ? 'Versuch' : 'Versuche'}`;
- if (!state.won) return {points:0, attemptsLabel};
+ if (!state.won) return {pointsLabel:formatPuzzlePoints(0), attemptsLabel};
  const intermediateWords = winning.length - 2;
  const intermediateWordsLabel = `${intermediateWords} ${intermediateWords === 1 ? 'Zwischenwort' : 'Zwischenwörter'}`;
  const strength = averagePathStrength(winning, edges);
  const strengthLabel = `Ø ${formatScore(strength)} Verbindungsstärke`;
- return {
-  points: scoreReference
+ const prize = special?.prize(winning.map(i => state.words[i]));
+ const points = scoreReference
    ? referencePuzzlePoints(intermediateWords, attempts, strength, scoreReference, state.pointsVersion)
-   : puzzlePoints(intermediateWords, attempts, strength),
+   : puzzlePoints(intermediateWords, attempts, strength);
+ return {
+  pointsLabel: prize ?? formatPuzzlePoints(points),
+  prize,
   intermediateWordsLabel,
   attemptsLabel,
   strengthLabel,
@@ -141,17 +149,24 @@ function showResult() {
  const detail = document.createElement('p');
  const button = document.createElement('button');
  button.className = 'primary';
- const {points, summary} = solutionResult();
+ const {pointsLabel, prize, summary} = solutionResult();
  const score = document.createElement('p');
  score.className = 'puzzle-points';
- score.textContent = `${formatPuzzlePoints(points)} Punkte`;
+ score.textContent = `${pointsLabel} Punkte`;
 
  if (state.won) {
-  heading.textContent = 'Verbunden. Gut gedacht!';
+  heading.textContent = prize ? 'Frohe Fischten!' : 'Verbunden. Gut gedacht!';
   detail.textContent = `${summary}. ${state.hints ? 'Mit Hinweis.' : 'Ohne Hinweis.'}`;
   button.textContent = 'Ergebnis teilen ↗';
   button.onclick = share;
   result.replaceChildren(heading, score, detail, button);
+  if (prize) {
+   const replay = document.createElement('button');
+   replay.className = 'text-button';
+   replay.textContent = 'Zugabe! ↻';
+   replay.onclick = showEncore;
+   result.append(replay);
+  }
  } else {
   heading.textContent = hardMode ? 'Keine Versuche mehr' : '50 Wörter – ein Netz voller Ideen.';
   detail.textContent = hardMode
@@ -188,26 +203,33 @@ function showResult() {
 
 async function share() {
  const route = winning.map(i => title(state.words[i])).join(' → ');
- const {points, intermediateWordsLabel, attemptsLabel, strengthLabel} = solutionResult();
+ const {pointsLabel, intermediateWordsLabel, attemptsLabel, strengthLabel} = solutionResult();
  const difficulty = hardMode ? `Hardmode (${Math.round(currentThreshold()*100)} %)` : 'Normalmodus';
  const matchingVersion = state.rulesVersion.match(/-v(\d+)$/)?.[1];
  const text = [
   `Semantio · ${mode === 'daily' ? activeDate : 'Übung'} · ${difficulty} · Punkteformel v${state.pointsVersion ?? 1}${matchingVersion ? ` · Wortabgleich v${matchingVersion}` : ''}`,
   `🔵 ${title(state.words[0])} ↔ ${title(state.words[1])} 🔴`,
-  `${formatPuzzlePoints(points)} Punkte · ${intermediateWordsLabel ?? 'Rätsel ungelöst'} · ${attemptsLabel} · ${state.hints ? 'mit Hinweis' : 'ohne Hinweis'}`,
+  `${pointsLabel} Punkte · ${intermediateWordsLabel ?? 'Rätsel ungelöst'} · ${attemptsLabel} · ${state.hints ? 'mit Hinweis' : 'ohne Hinweis'}`,
   ...(strengthLabel ? [strengthLabel] : []),
   ...(preferences.sharePath && state.won ? [route] : []),
   new URL('./', location.href).href,
  ].join('\n');
  try{if(navigator.share&&navigator.canShare?.({text}))await navigator.share({text});else{await navigator.clipboard.writeText(text);feedback('Dein Ergebnis wurde kopiert.');}}catch(e){if(e.name==='AbortError')return;openModal('<h2>Dein Ergebnis</h2><p>Kopiere diesen Text zum Teilen:</p><textarea id="share-text" rows="6" style="width:100%;padding:12px"></textarea>');$('share-text').value=text;$('share-text').select();}}
-$('word-form').addEventListener('submit',e=>{e.preventDefault();if(!lexicon||state.finished)return;const w=normalize($('word').value);
- if(!/^[a-zäöüß]{3,24}$/.test(w)){feedback('Bitte ein deutsches Wort mit 3–24 Buchstaben eingeben.',true);return;}
+$('word-form').addEventListener('submit',e=>{e.preventDefault();if(!lexicon||state.finished)return;const egg = special?.guess($('word').value);
+ const w = egg ?? normalize($('word').value);
+ if(!egg && !/^[a-zäöüß]{3,24}$/.test(w)){feedback('Bitte ein deutsches Wort mit 3–24 Buchstaben eingeben.',true);return;}
  const existing=state.words.find(word=>lexicon.canonical(word)===lexicon.canonical(w));
  if(existing){feedback(existing===w?'Dieses Wort ist schon auf dem Brett.':`Diese Wortform gehört zu „${title(existing)}“, das schon auf dem Brett liegt. Gleiche Grundform.`,true);return;}
  if(!lexicon.has(w)){feedback('Dieses Wort ist noch nicht verfügbar. Versuche ein anderes Wort oder seine Grundform.',true);return;}
  state.words.push(w);$('word').value='';selected=state.words.length-1;render();select(selected);
+ if (state.won) {
+  const {pointsLabel, prize} = solutionResult();
+  feedback(`Rätsel gelöst. Du hast ${pointsLabel} Punkte erreicht.`);
+  if (prize) showEncore();
+  return;
+ }
  const related=state.words.slice(0,-1).map(word=>({word,...lexicon.relation(w,word,state.rulesVersion)})).sort((a,b)=>(b.score ?? -1)-(a.score ?? -1)),best=related[0];
- feedback(state.won?`Rätsel gelöst. Du hast ${formatPuzzlePoints(solutionResult().points)} Punkte erreicht.`:state.finished?'Keine Versuche mehr.':best?.score>=currentThreshold()?`Verbunden mit „${title(best.word)}“ · ${best.label}`:best?.score==null?'Keine Bewertung für diese Wortpaare verfügbar.':`Noch keine Verbindung. Nächste Nähe: „${title(best.word)}“ (${formatScore(best.score)}).`);
+ feedback(state.finished?'Keine Versuche mehr.':best?.score>=currentThreshold()?`Verbunden mit „${title(best.word)}“ · ${best.label}`:best?.score==null?'Keine Bewertung für diese Wortpaare verfügbar.':`Noch keine Verbindung. Nächste Nähe: „${title(best.word)}“ (${formatScore(best.score)}).`);
  if(!state.finished)$('word').focus();
 });
 function openModal(html){$('modal-content').innerHTML=html;if(!$('modal').open)$('modal').showModal();}
@@ -261,5 +283,5 @@ setInterval(tick, 30000);
 document.addEventListener('visibilitychange', () => {
  if (!document.hidden) tick();
 });
-async function init(){try{lexicon=await loadLexicon((loaded,total)=>feedback('Bedeutungskarte laden … '+Math.round(loaded/total*100)+' %'));$('difficulty').disabled=false;start('daily');if(!read('semantio:seenHelp',false)){write('semantio:seenHelp',true);$('help').click();}}catch(error){feedback('Bedeutungskarte konnte nicht geladen werden. Bitte lade die Seite neu.',true);console.error(error);}}
+async function init(){try{baseLexicon=await loadLexicon((loaded,total)=>feedback('Bedeutungskarte laden … '+Math.round(loaded/total*100)+' %'));$('difficulty').disabled=false;start('daily');if(!read('semantio:seenHelp',false)){write('semantio:seenHelp',true);$('help').click();}}catch(error){feedback('Bedeutungskarte konnte nicht geladen werden. Bitte lade die Seite neu.',true);console.error(error);}}
 init();
