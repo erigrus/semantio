@@ -1,3 +1,4 @@
+import {specialFor} from './christmas.js?v=1';
 import {legacyDailyPair, PAIRS, usesDictionary, SCORING_VERSION} from './engine.js?v=21';
 import {EXTRA_ROUTES} from './data/daily/extension.js';
 import {DAILY_ROUTES, DAILY_START} from './data/daily/catalog-v1.js';
@@ -45,6 +46,8 @@ export function unplayedDaily(today, played, random = Math.random) {
 }
 
 export function dailyRoute(key, hard = false, version = SCORING_VERSION) {
+  const special = specialFor(key);
+  if (special) return [...special.route];
   const index = dailyIndex(key);
   if (index === -1) return null;
   if (index >= DAILY_ROUTES.length) return [...EXTRA_ROUTES[index - DAILY_ROUTES.length]];
@@ -56,6 +59,8 @@ export function dailyRoute(key, hard = false, version = SCORING_VERSION) {
 }
 
 export function dailyPair(key) {
+  const special = specialFor(key);
+  if (special) return [special.route[0], special.route.at(-1)];
   const index = dailyIndex(key);
   const route = DAILY_ROUTES[index] ?? EXTRA_ROUTES[index - DAILY_ROUTES.length];
   return route ? [route[0], route.at(-1)] : legacyDailyPair(key);

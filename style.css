@@ -42,3 +42,55 @@
 .difficulty-toggle{white-space:nowrap}
 .difficulty-toggle[aria-pressed="true"]{border-color:var(--red);background:var(--surface);color:var(--red)}
 @media(max-width:360px){nav .tab{padding-inline:8px}}
+
+/* Christmas Eve concert poster */
+dialog.encore {
+  position: fixed; inset: 0; margin: 0; padding: 22px;
+  width: 100%; max-width: none; height: 100%; max-height: none;
+  background: transparent; border: 0; box-shadow: none; overflow-x: hidden;
+}
+dialog.encore[open] {display: flex}
+dialog.encore::backdrop {background: rgb(3 28 24 / 82%); backdrop-filter: blur(5px)}
+.encore i {position: fixed; top: -16px; width: 9px; height: 15px; pointer-events: none}
+.encore i:nth-of-type(3n) {width: 11px; height: 11px; border-radius: 50%}
+.gig {
+  margin: auto; width: min(100%, 398px); padding: 28px 14px 22px; text-align: center;
+  color: #141911; background: #fff3d4; border-radius: 16px;
+  outline: 1.5px solid #222818; outline-offset: -9px;
+  box-shadow: 0 7px #d13326, 0 11px #101e17, 0 23px 65px #0005;
+}
+.gig-date {
+  display: flex; justify-content: center; gap: .75em; align-items: center;
+  font: 800 clamp(10px, 3vw, 13px)/1.2 'DM Sans',system-ui,sans-serif;
+  text-transform: uppercase; letter-spacing: .08em;
+}
+.gig-date span {color: #c62f20; font-size: 1.5em}
+.gig-fish {position: relative; margin: 19px auto 5px; width: 69%}
+.gig-fish img {display: block; width: 100%; transform: rotate(-7deg)}
+.gig-fish svg {position: absolute; width: 33%; right: 3%; top: -9%; transform: rotate(12deg)}
+.gig h2 {
+  font: 900 clamp(26px, 8vw, 40px)/1.12 McLaren,system-ui,sans-serif;
+  letter-spacing: -.045em; color: #bf2c20; margin: 8px 0;
+}
+.gig p {font-size: 14px; color: #252319; line-height: 1.45; margin: 0}
+.gig strong {
+  display: block; margin: 20px -5px; padding: 12px 0; background: #113f34; color: #ffdf71;
+  font: 800 clamp(17px, 5.3vw, 25px)/1.25 'DM Sans',system-ui,sans-serif;
+  font-variant-numeric: tabular-nums; transform: rotate(-2deg);
+}
+.gig button {background: #191b15; color: #fffaf0; font-weight: 700; border-radius: 24px; padding: 12px 22px}
+@media (prefers-reduced-motion: no-preference) {
+  .gig {animation: gig-in .45s cubic-bezier(.15,.83,.31,1.22)}
+  .gig-fish {animation: stage-dive 1.1s .25s cubic-bezier(.4,0,.2,1) both}
+}
+@keyframes gig-in {
+  from {opacity: 0; transform: scale(.75) rotate(-8deg)}
+  to {opacity: 1; transform: none}
+}
+@keyframes stage-dive {
+  0% {transform: translateX(-85vw) rotate(-25deg)}
+  42% {transform: translate(4%, -12%) rotate(9deg)}
+  65% {transform: translateY(3%) rotate(-7deg)}
+  82% {transform: translateY(-4%) rotate(5deg)}
+  100% {transform: none}
+}
