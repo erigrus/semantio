@@ -1,6 +1,6 @@
 import {loadLexicon, MODEL_VERSION, usesDictionary, SCORING_VERSION, SUPPLEMENT_VERSION, LEGACY_SCORING_VERSION, LINK_THRESHOLD, HARD_LINK_THRESHOLD, PREVIOUS_HARD_LINK_THRESHOLD, HARD_ATTEMPT_LIMIT, REFERENCE_PUZZLE_POINTS, POINTS_PER_WORD, POINTS_VERSION, referenceWeights, puzzlePoints, puzzleReference, referencePuzzlePoints, averagePathStrength, formatPuzzlePoints, formatScore, normalize, links, boardPath, dateKey, PAIRS} from './engine.js?v=21';
-import {ARCHIVE_START, extendedDaily, unplayedDaily, dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from './daily-puzzles.js?v=12';
-import {specialFor, showEncore} from './christmas.js?v=1';
+import {ARCHIVE_START, extendedDaily, unplayedDaily, dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from './daily-puzzles.js?v=13';
+import {specialFor, showEncore} from './christmas.js?v=2';
 import {WordGraph} from './word-graph.js?v=4';
 import {STORAGE_PREFIX,migrateStorage,readStorage,writeStorage} from './storage.js?v=5';
 const $=id=>document.getElementById(id);
@@ -155,7 +155,7 @@ function showResult() {
  score.textContent = `${pointsLabel} Punkte`;
 
  if (state.won) {
-  heading.textContent = prize ? 'Frohe Fischten!' : 'Verbunden. Gut gedacht!';
+  heading.textContent = prize ? special.greeting : 'Verbunden. Gut gedacht!';
   detail.textContent = `${summary}. ${state.hints ? 'Mit Hinweis.' : 'Ohne Hinweis.'}`;
   button.textContent = 'Ergebnis teilen ↗';
   button.onclick = share;
