@@ -76,6 +76,12 @@ npm run build
 
 `dist/` enthält die statische Website mit relativen Asset-Pfaden für den Repository-Pfad `/semantio/`.
 
+### Automatische Aktualisierung
+
+Jeder Build erzeugt eine kleine `version.json` und versieht die lokalen JavaScript- und CSS-Links mit derselben Build-Nummer. Die großen Modelldateien behalten ihre prüfsummenbasierten URLs. Zum lokalen Testen `dist/` über HTTP bereitstellen.
+
+Sichtbare Tabs prüfen beim Öffnen, bei der Rückkehr zur Seite, nach Wiederherstellung der Verbindung und alle 60 Sekunden auf eine neue Version. Erst wenn auch die neue Startseite verfügbar ist, lädt der Tab neu. Rätsel, Schwierigkeitsgrad und angefangene Eingabe werden für diesen Wechsel im Sitzungsspeicher aufbewahrt. Wenn kein sicherer Speicher für laufende Eingaben verfügbar ist, wartet das Update. Tabs, die vor Einführung der Prüfung geöffnet wurden, benötigen einmalig einen manuellen Seitenaufruf.
+
 ### Vektordaten reproduzieren
 
 Nur der Datenbau braucht Python, numpy und wordfreq 3.1.1. Diese Werkzeuge werden nicht an Browser ausgeliefert.

@@ -3,6 +3,7 @@ import {ARCHIVE_START, extendedDaily, unplayedDaily, dailyPair, dailyRoute, prac
 import {specialFor, showEncore} from './christmas.js?v=3';
 import {WordGraph} from './word-graph.js?v=5';
 import {STORAGE_PREFIX,migrateStorage,readStorage,writeStorage} from './storage.js?v=5';
+import {watchForUpdates} from './updates.js';
 const $=id=>document.getElementById(id);
 const REFERENCE_POINTS_START = '2026-11-29';
 let baseLexicon, lexicon, special, state, mode='daily', selected=null, edges=[], winning=[], saveAvailable=true;
@@ -283,5 +284,52 @@ setInterval(tick, 30000);
 document.addEventListener('visibilitychange', () => {
  if (!document.hidden) tick();
 });
-async function init(){try{baseLexicon=await loadLexicon((loaded,total)=>feedback('Bedeutungskarte laden … '+Math.round(loaded/total*100)+' %'));$('difficulty').disabled=false;start('daily');if(!read('semantio:seenHelp',false)){write('semantio:seenHelp',true);$('help').click();}}catch(error){feedback('Bedeutungskarte konnte nicht geladen werden. Bitte lade die Seite neu.',true);console.error(error);}}
+// Progress already lives in localStorage. Only the current tab's view and
+// unfinished input should follow an automatic update.
+const resumeKey = STORAGE_PREFIX + 'resumeUpdate';
+function prepareUpdate() {
+ if (!state) return true;
+ const draft = $('word').value;
+ if (!saveAvailable && (state.words.length > 2 || state.hints)) return false;
+ try {
+  sessionStorage.setItem(resumeKey, JSON.stringify({mode, hardMode, activeDate, today, draft}));
+  return true;
+ } catch {
+  return !draft && mode === 'daily' && activeDate === today;
+ }
+}
+
+function resumeAfterUpdate() {
+ let view;
+ try {
+  view = JSON.parse(sessionStorage.getItem(resumeKey));
+  sessionStorage.removeItem(resumeKey);
+ } catch { return; }
+ if (!view || typeof view.hardMode !== 'boolean') return;
+ if (view.mode === 'daily') {
+  if (view.activeDate === view.today && view.today !== today) return;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(view.activeDate) || view.activeDate < ARCHIVE_START || view.activeDate > today) return;
+  activeDate = view.activeDate;
+ } else if (view.mode !== 'practice') return;
+ hardMode = view.hardMode;
+ return view;
+}
+
+async function init() {
+ try {
+  baseLexicon = await loadLexicon((loaded,total) => feedback('Bedeutungskarte laden … ' + Math.round(loaded/total*100) + ' %'));
+  $('difficulty').disabled = false;
+  const view = resumeAfterUpdate();
+  start(view?.mode ?? 'daily');
+  if (typeof view?.draft === 'string' && !state.finished) $('word').value = view.draft;
+  if (!read('semantio:seenHelp',false)) {
+   write('semantio:seenHelp',true);
+   $('help').click();
+  }
+ } catch (error) {
+  feedback('Bedeutungskarte konnte nicht geladen werden. Bitte lade die Seite neu.',true);
+  console.error(error);
+ }
+}
+watchForUpdates(prepareUpdate);
 init();
