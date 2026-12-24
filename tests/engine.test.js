@@ -520,6 +520,26 @@ test('The secret phrase forms one perfect bridge, preserving the literal prize o
  assert.equal(puzzle.prize(['brathering', 'soße', 'sahne']), null);
 });
 
+test('Christmas accepts the standalone short bridge in both modes', () => {
+ const date = '2026-12-24';
+ const puzzle = specialFor(date);
+ const model = puzzle.lexicon(lexicon);
+ assert.equal(puzzle.guess('  IN '), 'in');
+ assert.equal(puzzle.guess('in!'), null);
+ assert.equal(puzzle.guess('im'), null);
+ assert.equal(puzzle.guess('insane'), null);
+ const words = [...dailyPair(date), 'wald', puzzle.guess('in')];
+ assert.ok(model.has('in'));
+ assert.equal(model.canonical('in'), 'in');
+ for (const threshold of [LINK_THRESHOLD, HARD_LINK_THRESHOLD]) {
+  const edges = links(words, model, SCORING_VERSION, threshold);
+  const path = boardPath(words, edges);
+  assert.deepEqual(path, [0, 3, 1]);
+  assert.equal(averagePathStrength(path, edges), 1);
+  assert.equal(puzzle.prize(path.map(i => words[i])), '037125639474');
+ }
+});
+
 test('Unplayed archive dates skip today, past saves and the repeating practice interval', () => {
  assert.equal(unplayedDaily('2020-01-01', () => false), null);
  assert.equal(unplayedDaily('2020-01-02', () => false), '2020-01-01');

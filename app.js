@@ -1,7 +1,7 @@
 import {loadLexicon, MODEL_VERSION, usesDictionary, SCORING_VERSION, SUPPLEMENT_VERSION, LEGACY_SCORING_VERSION, LINK_THRESHOLD, HARD_LINK_THRESHOLD, PREVIOUS_HARD_LINK_THRESHOLD, HARD_ATTEMPT_LIMIT, REFERENCE_PUZZLE_POINTS, POINTS_PER_WORD, POINTS_VERSION, referenceWeights, puzzlePoints, puzzleReference, referencePuzzlePoints, averagePathStrength, formatPuzzlePoints, formatScore, normalize, links, boardPath, dateKey, PAIRS} from './engine.js?v=21';
-import {ARCHIVE_START, extendedDaily, unplayedDaily, dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from './daily-puzzles.js?v=13';
-import {specialFor, showEncore} from './christmas.js?v=2';
-import {WordGraph} from './word-graph.js?v=4';
+import {ARCHIVE_START, extendedDaily, unplayedDaily, dailyPair, dailyRoute, practiceRoute, hardLegacyRoute} from './daily-puzzles.js?v=14';
+import {specialFor, showEncore} from './christmas.js?v=3';
+import {WordGraph} from './word-graph.js?v=5';
 import {STORAGE_PREFIX,migrateStorage,readStorage,writeStorage} from './storage.js?v=5';
 const $=id=>document.getElementById(id);
 const REFERENCE_POINTS_START = '2026-11-29';
@@ -17,7 +17,7 @@ document.body.classList.toggle('dark',!!preferences.dark);
 let today=dateKey(),activeDate=today;
 function feedback(text,error=false){$('feedback').textContent=text;$('feedback').classList.toggle('error',error);}
 
-function title(word){return word.charAt(0).toLocaleUpperCase('de-DE')+word.slice(1);}
+function title(word){return word === 'in' ? word : word.charAt(0).toLocaleUpperCase('de-DE')+word.slice(1);}
 const gamePrefix=STORAGE_PREFIX+MODEL_VERSION+':';
 const currentThreshold = () => hardMode ? (state?.hardThreshold ?? HARD_LINK_THRESHOLD) : LINK_THRESHOLD;
 const attemptLimit = () => hardMode ? HARD_ATTEMPT_LIMIT : 48;

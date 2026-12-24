@@ -1,6 +1,7 @@
 import {normalize} from './engine.js?v=21';
 
 const name = 'Brathering Insane';
+const isBridge = word => word === name || word === 'in';
 const start = 'brathering', end = 'sahne';
 const bonus = '037125639474'; // Display verbatim, including the leading zero.
 
@@ -12,22 +13,24 @@ const christmas = {
   route: [start, 'fischgericht', 'soße', end],
 
   guess(text) {
-    return normalize(text).replace(/\s+/gu, ' ') === normalize(name) ? name : null;
+    const guess = normalize(text).replace(/\s+/gu, ' ');
+    if (guess === 'in') return guess;
+    return guess === normalize(name) ? name : null;
   },
 
   prize(path) {
-    return path.length === 3 && path[0] === start && path[1] === name && path[2] === end ? bonus : null;
+    return path.length === 3 && path[0] === start && isBridge(path[1]) && path[2] === end ? bonus : null;
   },
 
-  // Keep the phrase and both bonus edges local to this one puzzle.
+  // Keep the secret words and bonus edges local to this one puzzle.
   lexicon(base) {
     return {
-      has: (word, version) => word === name || base.has(word, version),
-      canonical: (word, version) => word === name ? name : base.canonical(word, version),
+      has: (word, version) => isBridge(word) || base.has(word, version),
+      canonical: (word, version) => isBridge(word) ? word : base.canonical(word, version),
       relation(a, b, version) {
-        if (a !== name && b !== name) return base.relation(a, b, version);
-        const other = a === name ? b : a;
-        if (other === start || other === end || other === name) {
+        if (!isBridge(a) && !isBridge(b)) return base.relation(a, b, version);
+        const other = isBridge(a) ? b : a;
+        if (other === start || other === end || a === b) {
           return {score: 1, reason: 'encore', label: 'Weihnachtszugabe'};
         }
         return {score: null, reason: 'unavailable', label: 'Keine Bewertung verfügbar'};

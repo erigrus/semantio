@@ -1,4 +1,4 @@
-import {specialFor} from './christmas.js?v=2';
+import {specialFor} from './christmas.js?v=3';
 import {legacyDailyPair, PAIRS, usesDictionary, SCORING_VERSION} from './engine.js?v=21';
 import {EXTRA_ROUTES} from './data/daily/extension.js';
 import {DAILY_ROUTES, DAILY_START} from './data/daily/catalog-v1.js';
