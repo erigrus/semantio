@@ -1,7 +1,7 @@
 import {GraphPhysics,clamp,edgeCurve,curvePath,pointAt,routeBend} from './graph-physics.js?v=4';
 const NS='http://www.w3.org/2000/svg';
 function svg(tag,attrs={},text){const el=document.createElementNS(NS,tag);for(const [key,value] of Object.entries(attrs))el.setAttribute(key,value);if(text!==undefined)el.textContent=text;return el;}
-const title=word=>word.charAt(0).toLocaleUpperCase('de-DE')+word.slice(1);
+const title=word=>word === 'in' ? word : word.charAt(0).toLocaleUpperCase('de-DE')+word.slice(1);
 const edgeKey=e=>`${Math.min(e.a,e.b)}:${Math.max(e.a,e.b)}`;
 
 export class WordGraph {
